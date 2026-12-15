@@ -5,8 +5,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -50,6 +52,17 @@ class MainActivity : AppCompatActivity() {
 
         requestPermissionsIfNeeded()
         requestNotificationPermissionIfNeeded()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Notify WebView about updated permission states
+        webView.post {
+            webView.evaluateJavascript(
+                "window.__auraPermissionStatus && window.__auraPermissionStatus();",
+                null
+            )
+        }
     }
 
     private fun requestPermissionsIfNeeded() {
@@ -133,6 +146,53 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun is_assistant_running(): Boolean {
             return VoiceAssistantService.isRunning
+        }
+
+        // ==================== NEW: Permission Helpers ====================
+
+        @JavascriptInterface
+        fun has_overlay_permission(): Boolean {
+            return Settings.canDrawOverlays(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun request_overlay_permission(): String {
+            if (!Settings.canDrawOverlays(this@MainActivity)) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+                return "settings_opened"
+            }
+            return "already_granted"
+        }
+
+        @JavascriptInterface
+        fun has_accessibility_permission(): Boolean {
+            return AuraAccessibilityService.isRunning()
+        }
+
+        @JavascriptInterface
+        fun request_accessibility_permission(): String {
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            return "settings_opened"
+        }
+
+        @JavascriptInterface
+        fun has_notification_permission(): Boolean {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                return ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+            return true
         }
     }
 }
