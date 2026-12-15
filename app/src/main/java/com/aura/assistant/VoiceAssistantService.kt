@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
-import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioFormat
@@ -22,7 +21,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.os.UserHandle
 import android.os.UserManager
 import android.provider.AlarmClock
 import androidx.core.app.NotificationCompat
@@ -31,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -76,7 +75,6 @@ class VoiceAssistantService : Service() {
     private var echoCanceler: AcousticEchoCanceler? = null
     private var isSetupComplete = false
     private var micJob: Job? = null
-    private var playbackJob: Job? = null
 
     private lateinit var cameraManager: CameraManager
     private lateinit var audioManager: AudioManager
@@ -234,7 +232,6 @@ class VoiceAssistantService : Service() {
     private fun buildFunctionDeclarations(): JSONArray {
         val declarations = JSONArray()
 
-        // open_app
         declarations.put(JSONObject().apply {
             put("name", "open_app")
             put("description", "Opens an app on the device. Supported apps: youtube, whatsapp, whatsapp_business, whatsapp_copy, chrome, camera, clock, calendar, calculator, maps, gallery, settings.")
@@ -250,7 +247,6 @@ class VoiceAssistantService : Service() {
             })
         })
 
-        // search_youtube
         declarations.put(JSONObject().apply {
             put("name", "search_youtube")
             put("description", "Search YouTube for a query string.")
@@ -266,7 +262,6 @@ class VoiceAssistantService : Service() {
             })
         })
 
-        // set_alarm
         declarations.put(JSONObject().apply {
             put("name", "set_alarm")
             put("description", "Sets an alarm at a specific hour and minute.")
@@ -290,7 +285,6 @@ class VoiceAssistantService : Service() {
             })
         })
 
-        // set_timer
         declarations.put(JSONObject().apply {
             put("name", "set_timer")
             put("description", "Sets a countdown timer for a number of seconds.")
@@ -310,7 +304,6 @@ class VoiceAssistantService : Service() {
             })
         })
 
-        // toggle_flashlight
         declarations.put(JSONObject().apply {
             put("name", "toggle_flashlight")
             put("description", "Turns the camera flashlight on or off.")
@@ -326,7 +319,6 @@ class VoiceAssistantService : Service() {
             })
         })
 
-        // adjust_volume
         declarations.put(JSONObject().apply {
             put("name", "adjust_volume")
             put("description", "Adjusts the media volume up or down.")
@@ -342,13 +334,68 @@ class VoiceAssistantService : Service() {
             })
         })
 
-        // get_battery_level
         declarations.put(JSONObject().apply {
             put("name", "get_battery_level")
             put("description", "Returns the current device battery percentage.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject())
+            })
+        })
+
+        // NEW: close_or_navigate
+        declarations.put(JSONObject().apply {
+            put("name", "close_or_navigate")
+            put("description", "Navigate the device UI. action: home (go to home screen / close current app), back (go back one screen).")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("action", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "home or back")
+                    })
+                })
+                put("required", JSONArray().put("action"))
+            })
+        })
+
+        // NEW: type_text_on_screen
+        declarations.put(JSONObject().apply {
+            put("name", "type_text_on_screen")
+            put("description", "Types text into the currently focused or visible editable input field on screen (e.g. an open WhatsApp chat input box). Does NOT press Send.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("text", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "The text to type into the input field")
+                    })
+                })
+                put("required", JSONArray().put("text"))
+            })
+        })
+
+        // NEW: send_whatsapp_message
+        declarations.put(JSONObject().apply {
+            put("name", "send_whatsapp_message")
+            put("description", "Opens WhatsApp, searches for a chat by name, opens it, and types a message into the input box (leaves Send button for user to tap).")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("app_type", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "whatsapp, whatsapp_business, or whatsapp_copy")
+                    })
+                    put("chat_name", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "Name of the friend or group to search for")
+                    })
+                    put("message_text", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "The message text to type into the chat")
+                    })
+                })
+                put("required", JSONArray().put("app_type").put("chat_name").put("message_text"))
             })
         })
 
@@ -492,7 +539,7 @@ class VoiceAssistantService : Service() {
             "set_alarm" -> setAlarm(
                 args.optInt("hour", -1),
                 args.optInt("minute", -1),
-                args.optString("message", "Aura Alarm")
+                args.optString("message", "Alarm")
             )
             "set_timer" -> setTimer(
                 args.optInt("seconds", -1),
@@ -501,6 +548,13 @@ class VoiceAssistantService : Service() {
             "toggle_flashlight" -> toggleFlashlight(args.optBoolean("state", false))
             "adjust_volume" -> adjustVolume(args.optString("direction", ""))
             "get_battery_level" -> getBatteryLevel()
+            "close_or_navigate" -> closeOrNavigate(args.optString("action", ""))
+            "type_text_on_screen" -> typeTextOnScreen(args.optString("text", ""))
+            "send_whatsapp_message" -> sendWhatsAppMessage(
+                args.optString("app_type", "whatsapp"),
+                args.optString("chat_name", ""),
+                args.optString("message_text", "")
+            )
             else -> "unknown_tool"
         }
     }
@@ -595,13 +649,14 @@ class VoiceAssistantService : Service() {
         }
     }
 
+    // FIXED: No resolveActivity() check — Samsung One UI often returns null for this
     private fun setAlarm(hour: Int, minute: Int, message: String): String {
         if (hour !in 0..23 || minute !in 0..59) return "invalid_time"
         return try {
             val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
                 putExtra(AlarmClock.EXTRA_HOUR, hour)
                 putExtra(AlarmClock.EXTRA_MINUTES, minute)
-                putExtra(AlarmClock.EXTRA_MESSAGE, message)
+                putExtra(AlarmClock.EXTRA_MESSAGE, message.ifBlank { "Alarm" })
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -669,6 +724,103 @@ class VoiceAssistantService : Service() {
         }
     }
 
+    // ==================== NEW: Accessibility Tools ====================
+
+    private fun closeOrNavigate(action: String): String {
+        if (!AuraAccessibilityService.isRunning()) {
+            return "accessibility_not_enabled"
+        }
+        return when (action.lowercase().trim()) {
+            "home", "close_app" -> {
+                val success = AuraAccessibilityService.performGlobalAction(
+                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
+                )
+                if (success) "home_pressed" else "home_failed"
+            }
+            "back" -> {
+                val success = AuraAccessibilityService.performGlobalAction(
+                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
+                )
+                if (success) "back_pressed" else "back_failed"
+            }
+            else -> "invalid_action"
+        }
+    }
+
+    private fun typeTextOnScreen(text: String): String {
+        if (!AuraAccessibilityService.isRunning()) {
+            return "accessibility_not_enabled"
+        }
+        if (text.isBlank()) return "empty_text"
+        val success = AuraAccessibilityService.typeText(text)
+        return if (success) "text_typed" else "text_type_failed"
+    }
+
+    private fun sendWhatsAppMessage(appType: String, chatName: String, messageText: String): String {
+        if (!AuraAccessibilityService.isRunning()) {
+            return "accessibility_not_enabled"
+        }
+        if (chatName.isBlank() || messageText.isBlank()) {
+            return "empty_chat_or_message"
+        }
+
+        serviceScope.launch {
+            try {
+                // Step 1: Launch WhatsApp
+                when (appType.lowercase().trim()) {
+                    "whatsapp" -> openApp("whatsapp")
+                    "whatsapp_business" -> openApp("whatsapp_business")
+                    "whatsapp_copy" -> openWhatsAppCopy()
+                    else -> openApp("whatsapp")
+                }
+
+                delay(1500)
+
+                // Step 2: Find and click Search icon/button
+                val searchClicked = AuraAccessibilityService.findAndClickNodeByDescription("Search")
+                    || AuraAccessibilityService.findAndClickNodeByText("Search")
+                    || AuraAccessibilityService.findAndClickNodeByViewId("com.whatsapp:id/menuitem_search")
+                    || AuraAccessibilityService.findAndClickNodeByViewId("com.whatsapp:id/search")
+
+                if (!searchClicked) {
+                    // Try the search bar directly (newer WhatsApp versions)
+                    AuraAccessibilityService.findAndClickNodeByText("Search")
+                }
+
+                delay(1200)
+
+                // Step 3: Type chat name into search field
+                val typedSearch = AuraAccessibilityService.typeText(chatName)
+                if (!typedSearch) {
+                    return@launch
+                }
+
+                delay(1200)
+
+                // Step 4: Click first matching chat item
+                val chatClicked = AuraAccessibilityService.findAndClickNodeByText(chatName)
+                    || AuraAccessibilityService.findAndClickNodeByDescription(chatName)
+
+                if (!chatClicked) {
+                    return@launch
+                }
+
+                delay(800)
+
+                // Step 5: Find message input box and type message
+                val typedMessage = AuraAccessibilityService.setTextOnNodeByViewId(
+                    "com.whatsapp:id/entry", messageText
+                ) || AuraAccessibilityService.typeText(messageText)
+
+                // Leave Send button for user to tap — do NOT auto-send
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        return "whatsapp_automation_started"
+    }
+
     // ==================== Notification & Lifecycle ====================
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -726,7 +878,6 @@ class VoiceAssistantService : Service() {
         isRunning = false
         isSetupComplete = false
         micJob?.cancel()
-        playbackJob?.cancel()
         try { echoCanceler?.release() } catch (_: Exception) {}
         echoCanceler = null
         try { audioRecord?.stop() } catch (_: Exception) {}
