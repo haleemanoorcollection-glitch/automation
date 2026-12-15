@@ -19,7 +19,7 @@ class AuraAccessibilityService : AccessibilityService() {
         fun isRunning(): Boolean = instance != null
 
         fun performGlobalAction(action: Int): Boolean {
-            return instance?.performGlobalAction(action) ?: false
+            return instance?.performGlobalActionInternal(action) ?: false
         }
 
         fun typeText(text: String, autoEnter: Boolean = false): Boolean {
@@ -42,8 +42,28 @@ class AuraAccessibilityService : AccessibilityService() {
             return instance?.setTextByViewId(viewId, text) ?: false
         }
 
-        fun clickFirstChatRow(chatName: String): Boolean {
-            return instance?.findAndClickFirstChatRow(chatName) ?: false
+        fun tapAtRelative(rx: Float, ry: Float): Boolean {
+            return instance?.performTapRelative(rx, ry) ?: false
+        }
+
+        fun tapVideoResult(position: Int): Boolean {
+            return instance?.performTapVideo(position) ?: false
+        }
+
+        fun tapWhatsAppFirstChatRow(): Boolean {
+            return instance?.performTapWhatsAppFirstRow() ?: false
+        }
+
+        fun setTextInTopSearchField(text: String): Boolean {
+            return instance?.setTopEditText(text) ?: false
+        }
+
+        fun setTextInBottomEditText(text: String): Boolean {
+            return instance?.setBottomEditText(text) ?: false
+        }
+
+        fun clickTopSearchButton(): Boolean {
+            return instance?.performClickTopSearch() ?: false
         }
 
         fun scrollScreen(direction: String): Boolean {
@@ -70,9 +90,7 @@ class AuraAccessibilityService : AccessibilityService() {
         serviceInfo = info
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Helper methods are invoked directly by VoiceAssistantService
-    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
 
     override fun onInterrupt() {}
 
@@ -81,11 +99,177 @@ class AuraAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    private fun performGlobalActionInternal(action: Int): Boolean {
+        return super.performGlobalAction(action)
+    }
+
+    // ==================== Gesture Tap Helper ====================
+
+    private fun screenW(): Float = resources.displayMetrics.widthPixels.toFloat()
+    private fun screenH(): Float = resources.displayMetrics.heightPixels.toFloat()
+
+    private fun performTap(x: Float, y: Float): Boolean {
+        return try {
+            val path = Path()
+            path.moveTo(x, y)
+            val stroke = GestureDescription.StrokeDescription(path, 0, 50)
+            val gesture = GestureDescription.Builder()
+                .addStroke(stroke)
+                .build()
+            dispatchGesture(gesture, null, null)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun performTapRelative(rx: Float, ry: Float): Boolean {
+        return performTap(screenW() * rx, screenH() * ry)
+    }
+
+    private fun performTapVideo(position: Int): Boolean {
+        val yRatio = when (position) {
+            1 -> 0.34f
+            2 -> 0.68f
+            else -> 0.34f
+        }
+        return performTap(screenW() * 0.5f, screenH() * yRatio)
+    }
+
+    private fun performTapWhatsAppFirstRow(): Boolean {
+        // x = middle-right of row (avoid left DP/avatar), y = just below search bar
+        return performTap(screenW() * 0.55f, screenH() * 0.24f)
+    }
+
+    // ==================== Top Search / Bottom EditText Helpers ====================
+
+    private fun performClickTopSearch(): Boolean {
+        val root = rootInActiveWindow ?: return false
+
+        // Try known WhatsApp search IDs first
+        val byId = listOf(
+            "com.whatsapp:id/menuitem_search",
+            "com.whatsapp:id/search",
+            "com.whatsapp:id/search_bar",
+            "com.whatsapp:id/search_input"
+        )
+        for (id in byId) {
+            val nodes = root.findAccessibilityNodeInfosByViewId(id)
+            if (!nodes.isNullOrEmpty()) {
+                val node = nodes[0]
+                val success = clickNode(node)
+                node.recycle()
+                if (success) return true
+            }
+        }
+
+        // Try contentDescription "Search"
+        val byDesc = findNodeByDescription(root, "Search")
+        if (byDesc != null) {
+            val success = clickNode(byDesc)
+            byDesc.recycle()
+            if (success) return true
+        }
+
+        // Try text "Search"
+        val byText = findNodeByText(root, "Search")
+        if (byText != null) {
+            val success = clickNode(byText)
+            byText.recycle()
+            if (success) return true
+        }
+
+        // Fallback: tap top-right search icon region
+        return performTap(screenW() * 0.88f, screenH() * 0.07f)
+    }
+
+    private fun setTopEditText(text: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val maxTop = (screenH() * 0.25f).toInt()
+        val node = findTopEditText(root, maxTop)
+        if (node != null) {
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val success = setTextOnNode(node, text)
+            node.recycle()
+            return success
+        }
+        return false
+    }
+
+    private fun findTopEditText(node: AccessibilityNodeInfo?, maxTop: Int): AccessibilityNodeInfo? {
+        if (node == null) return null
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+
+        if (node.isVisibleToUser &&
+            node.isEditable &&
+            rect.top < maxTop &&
+            rect.bottom > 0
+        ) {
+            return node
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findTopEditText(child, maxTop)
+            if (found != null) {
+                child.recycle()
+                return found
+            }
+            child.recycle()
+        }
+        return null
+    }
+
+    private fun setBottomEditText(text: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val minTop = (screenH() * 0.5f).toInt()
+        val node = findLowestEditText(root, minTop)
+        if (node != null) {
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            val success = setTextOnNode(node, text)
+            node.recycle()
+            return success
+        }
+        return false
+    }
+
+    private fun findLowestEditText(node: AccessibilityNodeInfo?, minTop: Int): AccessibilityNodeInfo? {
+        if (node == null) return null
+
+        var best: AccessibilityNodeInfo? = null
+        var bestTop = -1
+
+        fun traverse(n: AccessibilityNodeInfo?) {
+            if (n == null) return
+            val rect = Rect()
+            n.getBoundsInScreen(rect)
+            val isEdit = n.isEditable ||
+                n.className?.toString() == "android.widget.EditText"
+
+            if (n.isVisibleToUser && isEdit && rect.top > minTop) {
+                if (rect.top > bestTop) {
+                    best = n
+                    bestTop = rect.top
+                }
+            }
+
+            for (i in 0 until n.childCount) {
+                val child = n.getChild(i) ?: continue
+                traverse(child)
+                child.recycle()
+            }
+        }
+
+        traverse(node)
+        return best
+    }
+
     // ==================== Text Injection ====================
 
     private fun injectText(text: String, autoEnter: Boolean): Boolean {
         val root = rootInActiveWindow ?: return false
 
+        // 1. Try focused editable
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focused != null && focused.isEditable) {
             val success = setTextOnNode(focused, text)
@@ -94,6 +278,18 @@ class AuraAccessibilityService : AccessibilityService() {
             return success
         }
 
+        // 2. Lowest visible EditText on screen (works for closed keyboard / unfocused WhatsApp box)
+        val lowest = findLowestEditText(root, 0)
+        if (lowest != null) {
+            lowest.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            lowest.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            val success = setTextOnNode(lowest, text)
+            if (success && autoEnter) pressImeEnter(lowest)
+            lowest.recycle()
+            return success
+        }
+
+        // 3. Any editable fallback
         val editable = findEditableNode(root)
         if (editable != null) {
             val success = setTextOnNode(editable, text)
@@ -124,7 +320,6 @@ class AuraAccessibilityService : AccessibilityService() {
                     return
                 }
             }
-            // Fallback: try click action (often submits search input)
             node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         } catch (_: Exception) {}
     }
@@ -135,62 +330,6 @@ class AuraAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val found = findEditableNode(child)
-            if (found != null) {
-                child.recycle()
-                return found
-            }
-            child.recycle()
-        }
-        return null
-    }
-
-    // ==================== WhatsApp Chat Row Selection ====================
-
-    private fun findAndClickFirstChatRow(chatName: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val metrics = resources.displayMetrics
-        val minY = 350
-        val maxY = metrics.heightPixels
-        val row = findFirstChatRow(root, chatName, minY, maxY)
-        if (row != null) {
-            val success = clickNode(row)
-            row.recycle()
-            return success
-        }
-        return false
-    }
-
-    private fun findFirstChatRow(
-        node: AccessibilityNodeInfo?,
-        chatName: String,
-        minY: Int,
-        maxY: Int
-    ): AccessibilityNodeInfo? {
-        if (node == null) return null
-
-        val rect = Rect()
-        node.getBoundsInScreen(rect)
-
-        val nodeText = node.text?.toString() ?: ""
-        val nodeDesc = node.contentDescription?.toString() ?: ""
-        val combined = "$nodeText $nodeDesc"
-
-        // Must be below search bar (y > 350), above bottom, visible, and match chatName
-        if (node.isVisibleToUser &&
-            rect.top > minY &&
-            rect.top < maxY &&
-            combined.contains(chatName, ignoreCase = true) &&
-            !node.isEditable
-        ) {
-            // Prefer the clickable container (or its immediate clickable parent)
-            val clickable = findClickableParent(node)
-            if (clickable != null) return clickable
-            return node
-        }
-
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            val found = findFirstChatRow(child, chatName, minY, maxY)
             if (found != null) {
                 child.recycle()
                 return found
@@ -347,10 +486,9 @@ class AuraAccessibilityService : AccessibilityService() {
     // ==================== Scroll ====================
 
     private fun performScroll(direction: String): Boolean {
-        val metrics = resources.displayMetrics
-        val width = metrics.widthPixels.toFloat()
-        val height = metrics.heightPixels.toFloat()
-        val centerX = width / 2f
+        val width = screenW()
+        val height = screenH()
+        val centerX = width * 0.5f
 
         val path = Path()
         val startY: Float
@@ -358,12 +496,14 @@ class AuraAccessibilityService : AccessibilityService() {
 
         when (direction.lowercase().trim()) {
             "down" -> {
-                startY = height * 0.75f
-                endY = height * 0.25f
+                // Next Short/Reel: swipe UP
+                startY = height * 0.78f
+                endY = height * 0.22f
             }
             "up" -> {
+                // Previous Short/Reel: swipe DOWN
                 startY = height * 0.25f
-                endY = height * 0.75f
+                endY = height * 0.78f
             }
             else -> return false
         }
@@ -371,12 +511,15 @@ class AuraAccessibilityService : AccessibilityService() {
         path.moveTo(centerX, startY)
         path.lineTo(centerX, endY)
 
-        val stroke = GestureDescription.StrokeDescription(path, 0, 300)
-        val gesture = GestureDescription.Builder()
-            .addStroke(stroke)
-            .build()
-
-        return dispatchGesture(gesture, null, null)
+        return try {
+            val stroke = GestureDescription.StrokeDescription(path, 0, 300)
+            val gesture = GestureDescription.Builder()
+                .addStroke(stroke)
+                .build()
+            dispatchGesture(gesture, null, null)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     // ==================== Read Screen ====================
@@ -385,7 +528,7 @@ class AuraAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return ""
         val sb = StringBuilder()
         collectAllText(root, sb)
-        return if (sb.length > 2500) sb.substring(0, 2500) else sb.toString()
+        return if (sb.length > 2500) sb.substring(0, 2500) else sb.toString().trim()
     }
 
     private fun collectAllText(node: AccessibilityNodeInfo?, sb: StringBuilder) {
@@ -394,10 +537,10 @@ class AuraAccessibilityService : AccessibilityService() {
             val text = node.text?.toString()
             val desc = node.contentDescription?.toString()
             if (!text.isNullOrBlank()) {
-                sb.append(text).append("\n")
+                sb.append(text).append(" ")
             }
             if (!desc.isNullOrBlank() && desc != text) {
-                sb.append(desc).append("\n")
+                sb.append(desc).append(" ")
             }
         }
         for (i in 0 until node.childCount) {
