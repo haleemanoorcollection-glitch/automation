@@ -23,6 +23,8 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.UserManager
 import android.provider.AlarmClock
+import android.provider.Settings
+import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,7 +62,7 @@ class VoiceAssistantService : Service() {
         const val CHANNEL_CONFIG_OUT = AudioFormat.CHANNEL_OUT_MONO
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
 
-        const val SYSTEM_INSTRUCTION = "You are a friendly, intelligent female AI personal assistant from Pakistan. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam."
+        const val SYSTEM_INSTRUCTION = "You are a friendly, intelligent female AI personal assistant from Pakistan. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam."
 
         @Volatile
         var isRunning: Boolean = false
@@ -234,7 +236,7 @@ class VoiceAssistantService : Service() {
 
         declarations.put(JSONObject().apply {
             put("name", "open_app")
-            put("description", "Opens an app on the device. Supported apps: youtube, whatsapp, whatsapp_business, whatsapp_copy, chrome, camera, clock, calendar, calculator, maps, gallery, settings.")
+            put("description", "Opens an app on the device. Supported apps: youtube, whatsapp, whatsapp_business, whatsapp_copy, chrome, camera, clock, calendar, calculator, maps, gallery, settings, tiktok, instagram, facebook, playstore, files, dialer, phone.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -343,7 +345,6 @@ class VoiceAssistantService : Service() {
             })
         })
 
-        // NEW: close_or_navigate
         declarations.put(JSONObject().apply {
             put("name", "close_or_navigate")
             put("description", "Navigate the device UI. action: home (go to home screen / close current app), back (go back one screen).")
@@ -359,10 +360,9 @@ class VoiceAssistantService : Service() {
             })
         })
 
-        // NEW: type_text_on_screen
         declarations.put(JSONObject().apply {
             put("name", "type_text_on_screen")
-            put("description", "Types text into the currently focused or visible editable input field on screen (e.g. an open WhatsApp chat input box). Does NOT press Send.")
+            put("description", "Types text into the currently focused or visible editable input field on screen (e.g. an open WhatsApp chat input box, Chrome search bar). Presses Enter/Search automatically after typing.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -375,7 +375,6 @@ class VoiceAssistantService : Service() {
             })
         })
 
-        // NEW: send_whatsapp_message
         declarations.put(JSONObject().apply {
             put("name", "send_whatsapp_message")
             put("description", "Opens WhatsApp, searches for a chat by name, opens it, and types a message into the input box (leaves Send button for user to tap).")
@@ -396,6 +395,107 @@ class VoiceAssistantService : Service() {
                     })
                 })
                 put("required", JSONArray().put("app_type").put("chat_name").put("message_text"))
+            })
+        })
+
+        // ==================== NEW JARVIS TOOLS ====================
+
+        declarations.put(JSONObject().apply {
+            put("name", "scroll_screen")
+            put("description", "Scrolls the current screen down or up (e.g. YouTube Shorts, Instagram Reels, web pages).")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("direction", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "down or up")
+                    })
+                })
+                put("required", JSONArray().put("direction"))
+            })
+        })
+
+        declarations.put(JSONObject().apply {
+            put("name", "click_text")
+            put("description", "Finds a visible text or content description on screen and clicks it (e.g. Skip, Send, Subscribe, video title).")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("target_text", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "The text or description of the element to click")
+                    })
+                })
+                put("required", JSONArray().put("target_text"))
+            })
+        })
+
+        declarations.put(JSONObject().apply {
+            put("name", "read_screen")
+            put("description", "Reads all visible text on the current screen and returns it so you can summarize or translate it.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject())
+            })
+        })
+
+        declarations.put(JSONObject().apply {
+            put("name", "media_control")
+            put("description", "Controls media playback in YouTube or any music/video app.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("command", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "play, pause, play_pause, next, previous")
+                    })
+                })
+                put("required", JSONArray().put("command"))
+            })
+        })
+
+        declarations.put(JSONObject().apply {
+            put("name", "search_google")
+            put("description", "Opens a Google web search in the browser for a query string.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("query", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "The search query")
+                    })
+                })
+                put("required", JSONArray().put("query"))
+            })
+        })
+
+        declarations.put(JSONObject().apply {
+            put("name", "navigate_to")
+            put("description", "Opens Google Maps turn-by-turn navigation to a destination.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("destination", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "The destination place or address")
+                    })
+                })
+                put("required", JSONArray().put("destination"))
+            })
+        })
+
+        declarations.put(JSONObject().apply {
+            put("name", "open_setting_panel")
+            put("description", "Opens a quick settings panel or system settings page.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("panel_type", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "wifi, internet, volume, bluetooth, or settings")
+                    })
+                })
+                put("required", JSONArray().put("panel_type"))
             })
         })
 
@@ -555,6 +655,13 @@ class VoiceAssistantService : Service() {
                 args.optString("chat_name", ""),
                 args.optString("message_text", "")
             )
+            "scroll_screen" -> scrollScreen(args.optString("direction", ""))
+            "click_text" -> clickText(args.optString("target_text", ""))
+            "read_screen" -> readScreen()
+            "media_control" -> mediaControl(args.optString("command", ""))
+            "search_google" -> searchGoogle(args.optString("query", ""))
+            "navigate_to" -> navigateTo(args.optString("destination", ""))
+            "open_setting_panel" -> openSettingPanel(args.optString("panel_type", ""))
             else -> "unknown_tool"
         }
     }
@@ -573,6 +680,12 @@ class VoiceAssistantService : Service() {
             "maps" -> listOf("com.google.android.apps.maps")
             "gallery" -> listOf("com.google.android.apps.photos", "com.sec.android.gallery3d", "com.miui.gallery")
             "settings" -> listOf("com.android.settings")
+            "tiktok" -> listOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill")
+            "instagram" -> listOf("com.instagram.android")
+            "facebook" -> listOf("com.facebook.katana")
+            "playstore" -> listOf("com.android.vending")
+            "files" -> listOf("com.sec.android.app.myfiles", "com.google.android.documentsui")
+            "dialer", "phone" -> return openDialer()
             else -> return "unknown_app"
         }
 
@@ -585,7 +698,30 @@ class VoiceAssistantService : Service() {
                     return "opened"
                 }
             }
+            // Fallback for Files: open Documents UI
+            if (appName.lowercase().trim() == "files") {
+                val docIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(Uri.parse("content://com.android.externalstorage.documents/root/primary"), "vnd.android.document/root")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try {
+                    startActivity(docIntent)
+                    return "files_opened"
+                } catch (_: Exception) {}
+            }
             "app_not_found"
+        } catch (e: Exception) {
+            "error:${e.message}"
+        }
+    }
+
+    private fun openDialer(): String {
+        return try {
+            val intent = Intent(Intent.ACTION_DIAL).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            "dialer_opened"
         } catch (e: Exception) {
             "error:${e.message}"
         }
@@ -649,7 +785,7 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    // FIXED: No resolveActivity() check — Samsung One UI often returns null for this
+    // ==================== Samsung Alarm Fix ====================
     private fun setAlarm(hour: Int, minute: Int, message: String): String {
         if (hour !in 0..23 || minute !in 0..59) return "invalid_time"
         return try {
@@ -660,8 +796,32 @@ class VoiceAssistantService : Service() {
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            startActivity(intent)
-            "alarm_set"
+            // Try Samsung Clock package first
+            try {
+                intent.setPackage("com.sec.android.app.clockpackage")
+                startActivity(intent)
+                return "alarm_set"
+            } catch (_: Exception) {}
+
+            // Fallback: generic AlarmClock
+            try {
+                val generic = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                    putExtra(AlarmClock.EXTRA_HOUR, hour)
+                    putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                    putExtra(AlarmClock.EXTRA_MESSAGE, message.ifBlank { "Alarm" })
+                    putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(generic)
+                return "alarm_set"
+            } catch (_: Exception) {}
+
+            // Final fallback: open alarms screen
+            val showIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(showIntent)
+            "alarms_opened"
         } catch (e: Exception) {
             "error:${e.message}"
         }
@@ -724,12 +884,10 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    // ==================== NEW: Accessibility Tools ====================
+    // ==================== Accessibility Tools ====================
 
     private fun closeOrNavigate(action: String): String {
-        if (!AuraAccessibilityService.isRunning()) {
-            return "accessibility_not_enabled"
-        }
+        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
         return when (action.lowercase().trim()) {
             "home", "close_app" -> {
                 val success = AuraAccessibilityService.performGlobalAction(
@@ -748,25 +906,19 @@ class VoiceAssistantService : Service() {
     }
 
     private fun typeTextOnScreen(text: String): String {
-        if (!AuraAccessibilityService.isRunning()) {
-            return "accessibility_not_enabled"
-        }
+        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
         if (text.isBlank()) return "empty_text"
-        val success = AuraAccessibilityService.typeText(text)
+        // Auto-press Enter for Chrome/search bars
+        val success = AuraAccessibilityService.typeText(text, autoEnter = true)
         return if (success) "text_typed" else "text_type_failed"
     }
 
     private fun sendWhatsAppMessage(appType: String, chatName: String, messageText: String): String {
-        if (!AuraAccessibilityService.isRunning()) {
-            return "accessibility_not_enabled"
-        }
-        if (chatName.isBlank() || messageText.isBlank()) {
-            return "empty_chat_or_message"
-        }
+        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
+        if (chatName.isBlank() || messageText.isBlank()) return "empty_chat_or_message"
 
         serviceScope.launch {
             try {
-                // Step 1: Launch WhatsApp
                 when (appType.lowercase().trim()) {
                     "whatsapp" -> openApp("whatsapp")
                     "whatsapp_business" -> openApp("whatsapp_business")
@@ -776,49 +928,152 @@ class VoiceAssistantService : Service() {
 
                 delay(1500)
 
-                // Step 2: Find and click Search icon/button
+                // Search icon / search bar
                 val searchClicked = AuraAccessibilityService.findAndClickNodeByDescription("Search")
                     || AuraAccessibilityService.findAndClickNodeByText("Search")
                     || AuraAccessibilityService.findAndClickNodeByViewId("com.whatsapp:id/menuitem_search")
                     || AuraAccessibilityService.findAndClickNodeByViewId("com.whatsapp:id/search")
 
                 if (!searchClicked) {
-                    // Try the search bar directly (newer WhatsApp versions)
                     AuraAccessibilityService.findAndClickNodeByText("Search")
                 }
 
                 delay(1200)
 
-                // Step 3: Type chat name into search field
-                val typedSearch = AuraAccessibilityService.typeText(chatName)
-                if (!typedSearch) {
-                    return@launch
-                }
+                // Type chat name (no auto enter — WhatsApp filters as you type)
+                AuraAccessibilityService.typeText(chatName, autoEnter = false)
 
                 delay(1200)
 
-                // Step 4: Click first matching chat item
-                val chatClicked = AuraAccessibilityService.findAndClickNodeByText(chatName)
-                    || AuraAccessibilityService.findAndClickNodeByDescription(chatName)
+                // Click first chat row strictly below search bar (bounds.top > 350)
+                val chatClicked = AuraAccessibilityService.clickFirstChatRow(chatName)
 
-                if (!chatClicked) {
-                    return@launch
-                }
+                if (!chatClicked) return@launch
 
-                delay(800)
+                delay(900)
 
-                // Step 5: Find message input box and type message
-                val typedMessage = AuraAccessibilityService.setTextOnNodeByViewId(
+                // Type message into bottom input box
+                AuraAccessibilityService.setTextOnNodeByViewId(
                     "com.whatsapp:id/entry", messageText
-                ) || AuraAccessibilityService.typeText(messageText)
+                ) || AuraAccessibilityService.typeText(messageText, autoEnter = false)
 
-                // Leave Send button for user to tap — do NOT auto-send
+                // Do NOT press Send — user taps Send manually
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
 
         return "whatsapp_automation_started"
+    }
+
+    private fun scrollScreen(direction: String): String {
+        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
+        val success = AuraAccessibilityService.scrollScreen(direction)
+        return if (success) "scrolled_$direction" else "scroll_failed"
+    }
+
+    private fun clickText(targetText: String): String {
+        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
+        if (targetText.isBlank()) return "empty_target"
+        val success = AuraAccessibilityService.clickText(targetText)
+        return if (success) "clicked" else "not_found"
+    }
+
+    private fun readScreen(): String {
+        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
+        val text = AuraAccessibilityService.readScreenText()
+        return if (text.isBlank()) "screen_empty" else text
+    }
+
+    // ==================== Media Control ====================
+    private fun mediaControl(command: String): String {
+        return try {
+            val keyCode = when (command.lowercase().trim()) {
+                "play", "pause", "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                "previous", "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                else -> return "invalid_command"
+            }
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+            val up = KeyEvent(KeyEvent.ACTION_UP, keyCode)
+            audioManager.dispatchMediaKeyEvent(down)
+            audioManager.dispatchMediaKeyEvent(up)
+            "media_$command"
+        } catch (e: Exception) {
+            "error:${e.message}"
+        }
+    }
+
+    // ==================== Web Search & Navigation ====================
+    private fun searchGoogle(query: String): String {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return "empty_query"
+        return try {
+            val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(trimmed))
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            "google_search_opened"
+        } catch (e: Exception) {
+            "error:${e.message}"
+        }
+    }
+
+    private fun navigateTo(destination: String): String {
+        val trimmed = destination.trim()
+        if (trimmed.isEmpty()) return "empty_destination"
+        return try {
+            val uri = Uri.parse("google.navigation:q=" + Uri.encode(trimmed))
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage("com.google.android.apps.maps")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            "navigation_started"
+        } catch (_: Exception) {
+            try {
+                val webUri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=" + Uri.encode(trimmed))
+                val browserIntent = Intent(Intent.ACTION_VIEW, webUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(browserIntent)
+                "maps_web_opened"
+            } catch (e: Exception) {
+                "error:${e.message}"
+            }
+        }
+    }
+
+    // ==================== Quick Settings Panel ====================
+    private fun openSettingPanel(panelType: String): String {
+        return try {
+            val intent = when (panelType.lowercase().trim()) {
+                "wifi", "internet" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+                    } else {
+                        Intent(Settings.ACTION_WIFI_SETTINGS)
+                    }
+                }
+                "volume" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        Intent(Settings.Panel.ACTION_VOLUME)
+                    } else {
+                        Intent(Settings.ACTION_SOUND_SETTINGS)
+                    }
+                }
+                "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                "settings" -> Intent(Settings.ACTION_SETTINGS)
+                else -> Intent(Settings.ACTION_SETTINGS)
+            }.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            "panel_${panelType}_opened"
+        } catch (e: Exception) {
+            "error:${e.message}"
+        }
     }
 
     // ==================== Notification & Lifecycle ====================
