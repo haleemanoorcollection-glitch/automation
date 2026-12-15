@@ -19,6 +19,7 @@
     const ring2 = document.getElementById('ring2');
     const statusText = document.getElementById('statusText');
     const toggleBtn = document.getElementById('toggleBtn');
+    const debugLog = document.getElementById('debugLog');
 
     // ==================== State ====================
     let ws = null;
@@ -32,6 +33,21 @@
     let audioQueue = [];
     let isPlaying = false;
     let playbackContext = null;
+    let micStarted = false;
+
+    // ==================== Debug Log ====================
+    function log(msg, type) {
+        debugLog.classList.add('visible');
+        const line = document.createElement('div');
+        line.className = 'log-line' + (type === 'error' ? ' log-error' : type === 'ok' ? ' log-ok' : '');
+        line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
+        debugLog.appendChild(line);
+        debugLog.scrollTop = debugLog.scrollHeight;
+        // Keep max 50 lines
+        while (debugLog.children.length > 50) {
+            debugLog.removeChild(debugLog.firstChild);
+        }
+    }
 
     // ==================== API Key Management ====================
     function loadApiKey() {
@@ -49,6 +65,7 @@
         }
         localStorage.setItem('aura_api_key', key);
         setStatus('API key save ho gayi', 'active');
+        log('API key saved', 'ok');
         setTimeout(() => {
             if (isRunning) {
                 setStatus('Sun rahi hoon...', 'active');
@@ -82,7 +99,10 @@
 
     // ==================== Audio Input (16kHz PCM) ====================
     async function startAudioCapture() {
+        if (micStarted) return;
+        micStarted = true;
         try {
+            log('Requesting microphone...', 'ok');
             mediaStream = await navigator.mediaDevices.getUserMedia({
                 audio: {
                     channelCount: 1,
@@ -92,12 +112,14 @@
                     autoGainControl: true
                 }
             });
+            log('Microphone acquired', 'ok');
 
             audioContext = new (window.AudioContext || window.webkitAudioContext)();
             inputSampleRate = audioContext.sampleRate;
+            await audioContext.resume();
+            log('AudioContext resumed, rate=' + inputSampleRate, 'ok');
 
             sourceNode = audioContext.createMediaStreamSource(mediaStream);
-
             const bufferSize = 4096;
             processorNode = audioContext.createScriptProcessor(bufferSize, 1, 1);
 
@@ -122,9 +144,10 @@
 
             sourceNode.connect(processorNode);
             processorNode.connect(audioContext.destination);
-
+            log('Mic pipeline started', 'ok');
         } catch (err) {
             console.error('Audio capture error:', err);
+            log('Mic error: ' + err.message, 'error');
             setStatus('Microphone nahi mila', 'error');
             stopAssistant();
         }
@@ -228,10 +251,11 @@
     function connectWebSocket(apiKey) {
         return new Promise((resolve, reject) => {
             const url = WS_URL + '?key=' + encodeURIComponent(apiKey);
+            log('WS connecting...', 'ok');
             ws = new WebSocket(url);
 
             ws.onopen = function () {
-                console.log('WebSocket connected');
+                log('WS onopen', 'ok');
                 setDot('connecting');
                 setStatus('Connecting...', 'active');
                 sendSetupMessage();
@@ -242,14 +266,14 @@
             };
 
             ws.onerror = function (error) {
-                console.error('WebSocket error:', error);
+                log('WS onerror: ' + (error.message || 'unknown'), 'error');
                 setDot('error');
                 setStatus('Connection error', 'error');
                 reject(error);
             };
 
             ws.onclose = function (event) {
-                console.log('WebSocket closed:', event.code, event.reason);
+                log('WS onclose code=' + event.code + ' reason=' + event.reason, 'error');
                 if (isRunning) {
                     setDot('error');
                     setStatus('Connection closed', 'error');
@@ -266,6 +290,7 @@
     }
 
     function sendSetupMessage() {
+        // Remove behavior field to avoid 1007 schema rejection
         const setupMessage = {
             setup: {
                 model: MODEL,
@@ -287,7 +312,6 @@
                         {
                             name: 'open_app',
                             description: 'Opens an app on the device. Supported apps: youtube, whatsapp, chrome, camera.',
-                            behavior: 'BLOCKING',
                             parameters: {
                                 type: 'OBJECT',
                                 properties: {
@@ -302,7 +326,6 @@
                         {
                             name: 'toggle_flashlight',
                             description: 'Turns the camera flashlight on or off.',
-                            behavior: 'BLOCKING',
                             parameters: {
                                 type: 'OBJECT',
                                 properties: {
@@ -317,7 +340,6 @@
                         {
                             name: 'adjust_volume',
                             description: 'Adjusts the media volume up or down.',
-                            behavior: 'BLOCKING',
                             parameters: {
                                 type: 'OBJECT',
                                 properties: {
@@ -334,7 +356,7 @@
             }
         };
         ws.send(JSON.stringify(setupMessage));
-        console.log('Setup message sent');
+        log('Setup sent (no behavior field)', 'ok');
     }
 
     function handleServerMessage(data) {
@@ -342,12 +364,18 @@
         try {
             message = JSON.parse(data);
         } catch (e) {
-            console.error('Failed to parse message:', e);
+            log('Parse error: ' + e.message, 'error');
+            return;
+        }
+
+        // Log server errors
+        if (message.error) {
+            log('SERVER ERROR: ' + JSON.stringify(message.error), 'error');
             return;
         }
 
         if (message.setupComplete) {
-            console.log('Setup complete');
+            log('setupComplete received!', 'ok');
             isSetupComplete = true;
             setDot('connected');
             setStatus('Sun rahi hoon...', 'active');
@@ -373,12 +401,13 @@
         }
 
         if (message.toolCall) {
+            log('toolCall: ' + JSON.stringify(message.toolCall), 'ok');
             handleToolCall(message.toolCall);
             return;
         }
 
         if (message.toolCallCancellation) {
-            console.log('Tool call cancelled:', message.toolCallCancellation);
+            log('toolCallCancellation', 'error');
             return;
         }
     }
@@ -420,7 +449,7 @@
                 }
             };
             ws.send(JSON.stringify(toolResponse));
-            console.log('Tool response sent:', toolResponse);
+            log('Tool response sent', 'ok');
         }
     }
 
@@ -462,8 +491,20 @@
         toggleBtn.disabled = true;
         setStatus('Connecting...', 'active');
         setDot('connecting');
+        debugLog.innerHTML = '';
+        debugLog.classList.add('visible');
+        log('Starting assistant...', 'ok');
 
         try {
+            // Resume playback context inside user gesture
+            if (!playbackContext) {
+                playbackContext = new (window.AudioContext || window.webkitAudioContext)({
+                    sampleRate: OUTPUT_SAMPLE_RATE
+                });
+            }
+            await playbackContext.resume();
+            log('Playback AudioContext resumed', 'ok');
+
             await connectWebSocket(apiKey);
             await startAudioCapture();
             setButtonState(true);
@@ -471,6 +512,7 @@
             setOrbState('listening');
         } catch (err) {
             console.error('Start failed:', err);
+            log('Start failed: ' + err.message, 'error');
             setStatus('Start fail ho gaya', 'error');
             setDot('error');
             stopAssistant();
@@ -507,6 +549,7 @@
         audioQueue = [];
         isPlaying = false;
         isSetupComplete = false;
+        micStarted = false;
         setButtonState(false);
         setOrbState('idle');
         setDot('');
