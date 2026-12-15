@@ -43,7 +43,6 @@
         line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
         debugLog.appendChild(line);
         debugLog.scrollTop = debugLog.scrollHeight;
-        // Keep max 50 lines
         while (debugLog.children.length > 50) {
             debugLog.removeChild(debugLog.firstChild);
         }
@@ -253,6 +252,7 @@
             const url = WS_URL + '?key=' + encodeURIComponent(apiKey);
             log('WS connecting...', 'ok');
             ws = new WebSocket(url);
+            ws.binaryType = 'blob';
 
             ws.onopen = function () {
                 log('WS onopen', 'ok');
@@ -261,8 +261,21 @@
                 sendSetupMessage();
             };
 
-            ws.onmessage = function (event) {
-                handleServerMessage(event.data);
+            ws.onmessage = async function (event) {
+                let rawText;
+                try {
+                    if (event.data instanceof Blob) {
+                        rawText = await event.data.text();
+                    } else if (event.data instanceof ArrayBuffer) {
+                        rawText = new TextDecoder().decode(event.data);
+                    } else {
+                        rawText = event.data;
+                    }
+                } catch (e) {
+                    log('Blob read error: ' + e.message, 'error');
+                    return;
+                }
+                handleServerMessage(rawText);
             };
 
             ws.onerror = function (error) {
@@ -290,7 +303,6 @@
     }
 
     function sendSetupMessage() {
-        // Remove behavior field to avoid 1007 schema rejection
         const setupMessage = {
             setup: {
                 model: MODEL,
@@ -356,19 +368,18 @@
             }
         };
         ws.send(JSON.stringify(setupMessage));
-        log('Setup sent (no behavior field)', 'ok');
+        log('Setup sent', 'ok');
     }
 
-    function handleServerMessage(data) {
+    function handleServerMessage(rawText) {
         let message;
         try {
-            message = JSON.parse(data);
+            message = JSON.parse(rawText);
         } catch (e) {
             log('Parse error: ' + e.message, 'error');
             return;
         }
 
-        // Log server errors
         if (message.error) {
             log('SERVER ERROR: ' + JSON.stringify(message.error), 'error');
             return;
@@ -496,7 +507,6 @@
         log('Starting assistant...', 'ok');
 
         try {
-            // Resume playback context inside user gesture
             if (!playbackContext) {
                 playbackContext = new (window.AudioContext || window.webkitAudioContext)({
                     sampleRate: OUTPUT_SAMPLE_RATE
