@@ -62,7 +62,7 @@ class VoiceAssistantService : Service() {
         const val CHANNEL_CONFIG_OUT = AudioFormat.CHANNEL_OUT_MONO
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
 
-        const val SYSTEM_INSTRUCTION = "You are a friendly, intelligent female AI personal assistant from Pakistan. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam."
+        const val SYSTEM_INSTRUCTION = "You are a friendly, intelligent female AI personal assistant from Pakistan. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam."
 
         @Volatile
         var isRunning: Boolean = false
@@ -265,6 +265,21 @@ class VoiceAssistantService : Service() {
         })
 
         declarations.put(JSONObject().apply {
+            put("name", "tap_video_result")
+            put("description", "Taps a YouTube search result video by position: 1 = first video result, 2 = second video result.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("position", JSONObject().apply {
+                        put("type", "INTEGER")
+                        put("description", "1 for first video, 2 for second video")
+                    })
+                })
+                put("required", JSONArray().put("position"))
+            })
+        })
+
+        declarations.put(JSONObject().apply {
             put("name", "set_alarm")
             put("description", "Sets an alarm at a specific hour and minute.")
             put("parameters", JSONObject().apply {
@@ -362,7 +377,7 @@ class VoiceAssistantService : Service() {
 
         declarations.put(JSONObject().apply {
             put("name", "type_text_on_screen")
-            put("description", "Types text into the currently focused or visible editable input field on screen (e.g. an open WhatsApp chat input box, Chrome search bar). Presses Enter/Search automatically after typing.")
+            put("description", "Types text into the lowest visible editable input field on screen (works even if keyboard is closed, e.g. WhatsApp message box). In Chrome/search bars, presses Enter automatically.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -377,7 +392,7 @@ class VoiceAssistantService : Service() {
 
         declarations.put(JSONObject().apply {
             put("name", "send_whatsapp_message")
-            put("description", "Opens WhatsApp, searches for a chat by name, opens it, and types a message into the input box (leaves Send button for user to tap).")
+            put("description", "Opens WhatsApp, searches for a chat by name, opens it via safe tap, and types a message into the input box (leaves Send button for user to tap).")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -397,8 +412,6 @@ class VoiceAssistantService : Service() {
                 put("required", JSONArray().put("app_type").put("chat_name").put("message_text"))
             })
         })
-
-        // ==================== NEW JARVIS TOOLS ====================
 
         declarations.put(JSONObject().apply {
             put("name", "scroll_screen")
@@ -636,6 +649,7 @@ class VoiceAssistantService : Service() {
         return when (name) {
             "open_app" -> openApp(args.optString("app_name", ""))
             "search_youtube" -> searchYouTube(args.optString("query", ""))
+            "tap_video_result" -> tapVideoResult(args.optInt("position", 1))
             "set_alarm" -> setAlarm(
                 args.optInt("hour", -1),
                 args.optInt("minute", -1),
@@ -698,7 +712,6 @@ class VoiceAssistantService : Service() {
                     return "opened"
                 }
             }
-            // Fallback for Files: open Documents UI
             if (appName.lowercase().trim() == "files") {
                 val docIntent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(Uri.parse("content://com.android.externalstorage.documents/root/primary"), "vnd.android.document/root")
@@ -785,6 +798,13 @@ class VoiceAssistantService : Service() {
         }
     }
 
+    private fun tapVideoResult(position: Int): String {
+        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
+        val pos = if (position < 1) 1 else position
+        val success = AuraAccessibilityService.tapVideoResult(pos)
+        return if (success) "video_$pos_tapped" else "tap_failed"
+    }
+
     // ==================== Samsung Alarm Fix ====================
     private fun setAlarm(hour: Int, minute: Int, message: String): String {
         if (hour !in 0..23 || minute !in 0..59) return "invalid_time"
@@ -796,34 +816,25 @@ class VoiceAssistantService : Service() {
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            // Try Samsung Clock package first
+            startActivity(intent)
+            "alarm_set"
+        } catch (_: Exception) {
             try {
-                intent.setPackage("com.sec.android.app.clockpackage")
-                startActivity(intent)
-                return "alarm_set"
-            } catch (_: Exception) {}
-
-            // Fallback: generic AlarmClock
-            try {
-                val generic = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                    putExtra(AlarmClock.EXTRA_HOUR, hour)
-                    putExtra(AlarmClock.EXTRA_MINUTES, minute)
-                    putExtra(AlarmClock.EXTRA_MESSAGE, message.ifBlank { "Alarm" })
-                    putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val clockIntent = packageManager.getLaunchIntentForPackage("com.sec.android.app.clockpackage")
+                if (clockIntent != null) {
+                    clockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(clockIntent)
+                    "clock_opened_for_alarm"
+                } else {
+                    val show = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(show)
+                    "alarms_opened"
                 }
-                startActivity(generic)
-                return "alarm_set"
-            } catch (_: Exception) {}
-
-            // Final fallback: open alarms screen
-            val showIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } catch (e: Exception) {
+                "error:${e.message}"
             }
-            startActivity(showIntent)
-            "alarms_opened"
-        } catch (e: Exception) {
-            "error:${e.message}"
         }
     }
 
@@ -908,7 +919,6 @@ class VoiceAssistantService : Service() {
     private fun typeTextOnScreen(text: String): String {
         if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
         if (text.isBlank()) return "empty_text"
-        // Auto-press Enter for Chrome/search bars
         val success = AuraAccessibilityService.typeText(text, autoEnter = true)
         return if (success) "text_typed" else "text_type_failed"
     }
@@ -919,6 +929,7 @@ class VoiceAssistantService : Service() {
 
         serviceScope.launch {
             try {
+                // 1. Launch requested WhatsApp
                 when (appType.lowercase().trim()) {
                     "whatsapp" -> openApp("whatsapp")
                     "whatsapp_business" -> openApp("whatsapp_business")
@@ -926,38 +937,32 @@ class VoiceAssistantService : Service() {
                     else -> openApp("whatsapp")
                 }
 
-                delay(1500)
+                delay(1600)
 
-                // Search icon / search bar
-                val searchClicked = AuraAccessibilityService.findAndClickNodeByDescription("Search")
-                    || AuraAccessibilityService.findAndClickNodeByText("Search")
-                    || AuraAccessibilityService.findAndClickNodeByViewId("com.whatsapp:id/menuitem_search")
-                    || AuraAccessibilityService.findAndClickNodeByViewId("com.whatsapp:id/search")
+                // 2. Find top Search button/icon and click
+                val searchClicked = AuraAccessibilityService.clickTopSearchButton()
 
                 if (!searchClicked) {
-                    AuraAccessibilityService.findAndClickNodeByText("Search")
+                    // Fallback tap top-right search icon
+                    AuraAccessibilityService.tapAtRelative(0.88f, 0.07f)
                 }
 
-                delay(1200)
+                delay(700)
 
-                // Type chat name (no auto enter — WhatsApp filters as you type)
-                AuraAccessibilityService.typeText(chatName, autoEnter = false)
+                // 3. Set chat_name in top EditText
+                AuraAccessibilityService.setTextInTopSearchField(chatName)
 
-                delay(1200)
+                delay(1300)
 
-                // Click first chat row strictly below search bar (bounds.top > 350)
-                val chatClicked = AuraAccessibilityService.clickFirstChatRow(chatName)
+                // 4. Tap first chat row at x=0.55w (away from DP), y=0.24h
+                AuraAccessibilityService.tapWhatsAppFirstChatRow()
 
-                if (!chatClicked) return@launch
+                delay(1000)
 
-                delay(900)
+                // 5. Set message into bottom EditText (focused or unfocused)
+                AuraAccessibilityService.setTextInBottomEditText(messageText)
 
-                // Type message into bottom input box
-                AuraAccessibilityService.setTextOnNodeByViewId(
-                    "com.whatsapp:id/entry", messageText
-                ) || AuraAccessibilityService.typeText(messageText, autoEnter = false)
-
-                // Do NOT press Send — user taps Send manually
+                // Do NOT press Send
             } catch (e: Exception) {
                 e.printStackTrace()
             }
