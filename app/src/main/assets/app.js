@@ -5,7 +5,8 @@
     const WS_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
     const MODEL = 'models/gemini-4-live';
     const VOICE_NAME = 'Leda';
-    const SYSTEM_INSTRUCTION = 'You are a friendly, intelligent female AI personal assistant from Pakistan. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu.';
+    const SYSTEM_INSTRUCTION = 'You are a friendly, intelligent female AI personal assistant from Pakistan. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud.';
+    const AUTO_GREETING = 'Say exactly in warm Pakistani Urdu: Assalamualaikum, main sun rahi hoon. Bataiye aaj kya kaam hai?';
 
     const INPUT_SAMPLE_RATE = 16000;
     const OUTPUT_SAMPLE_RATE = 24000;
@@ -20,10 +21,12 @@
     const statusText = document.getElementById('statusText');
     const toggleBtn = document.getElementById('toggleBtn');
     const debugLog = document.getElementById('debugLog');
+    const logsToggle = document.getElementById('logsToggle');
 
     // ==================== State ====================
     let ws = null;
     let isRunning = false;
+    let isConnecting = false;
     let audioContext = null;
     let mediaStream = null;
     let sourceNode = null;
@@ -37,13 +40,12 @@
 
     // ==================== Debug Log ====================
     function log(msg, type) {
-        debugLog.classList.add('visible');
         const line = document.createElement('div');
         line.className = 'log-line' + (type === 'error' ? ' log-error' : type === 'ok' ? ' log-ok' : '');
         line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
         debugLog.appendChild(line);
         debugLog.scrollTop = debugLog.scrollHeight;
-        while (debugLog.children.length > 50) {
+        while (debugLog.children.length > 80) {
             debugLog.removeChild(debugLog.firstChild);
         }
     }
@@ -90,16 +92,25 @@
         ring2.classList.toggle('active', state === 'listening' || state === 'speaking');
     }
 
-    function setButtonState(running) {
-        isRunning = running;
-        toggleBtn.textContent = running ? 'Stop Assistant' : 'Start Assistant';
-        toggleBtn.classList.toggle('running', running);
+    function setButtonState(mode) {
+        // mode: 'idle' | 'connecting' | 'running'
+        toggleBtn.classList.remove('running');
+        if (mode === 'idle') {
+            toggleBtn.textContent = 'Start Assistant';
+            toggleBtn.disabled = false;
+        } else if (mode === 'connecting') {
+            toggleBtn.textContent = 'Connecting...';
+            toggleBtn.disabled = true;
+        } else if (mode === 'running') {
+            toggleBtn.textContent = 'End Call';
+            toggleBtn.classList.add('running');
+            toggleBtn.disabled = false;
+        }
     }
 
     // ==================== Audio Input (16kHz PCM) ====================
     async function startAudioCapture() {
         if (micStarted) return;
-        micStarted = true;
         try {
             log('Requesting microphone...', 'ok');
             mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -143,6 +154,7 @@
 
             sourceNode.connect(processorNode);
             processorNode.connect(audioContext.destination);
+            micStarted = true;
             log('Mic pipeline started', 'ok');
         } catch (err) {
             console.error('Audio capture error:', err);
@@ -256,9 +268,8 @@
 
             ws.onopen = function () {
                 log('WS onopen', 'ok');
-                setDot('connecting');
-                setStatus('Connecting...', 'active');
                 sendSetupMessage();
+                resolve();
             };
 
             ws.onmessage = async function (event) {
@@ -280,16 +291,18 @@
 
             ws.onerror = function (error) {
                 log('WS onerror: ' + (error.message || 'unknown'), 'error');
-                setDot('error');
-                setStatus('Connection error', 'error');
-                reject(error);
+                if (isConnecting) {
+                    setDot('error');
+                    setStatus('Connection error', 'error');
+                    setButtonState('idle');
+                    isConnecting = false;
+                    reject(error);
+                }
             };
 
             ws.onclose = function (event) {
                 log('WS onclose code=' + event.code + ' reason=' + event.reason, 'error');
-                if (isRunning) {
-                    setDot('error');
-                    setStatus('Connection closed', 'error');
+                if (isRunning || isConnecting) {
                     stopAssistant();
                 }
             };
@@ -297,8 +310,10 @@
             setTimeout(() => {
                 if (ws && ws.readyState === WebSocket.OPEN) {
                     resolve();
+                } else if (isConnecting) {
+                    reject(new Error('WS open timeout'));
                 }
-            }, 5000);
+            }, 8000);
         });
     }
 
@@ -323,16 +338,78 @@
                     functionDeclarations: [
                         {
                             name: 'open_app',
-                            description: 'Opens an app on the device. Supported apps: youtube, whatsapp, chrome, camera.',
+                            description: 'Opens an app on the device. Supported apps: youtube, whatsapp, chrome, camera, clock, calendar, calculator, maps, gallery, settings.',
                             parameters: {
                                 type: 'OBJECT',
                                 properties: {
                                     app_name: {
                                         type: 'STRING',
-                                        description: 'The name of the app to open: youtube, whatsapp, chrome, or camera'
+                                        description: 'The name of the app to open: youtube, whatsapp, chrome, camera, clock, calendar, calculator, maps, gallery, or settings'
                                     }
                                 },
                                 required: ['app_name']
+                            }
+                        },
+                        {
+                            name: 'search_youtube',
+                            description: 'Search YouTube for a query string.',
+                            parameters: {
+                                type: 'OBJECT',
+                                properties: {
+                                    query: {
+                                        type: 'STRING',
+                                        description: 'The search query to find on YouTube'
+                                    }
+                                },
+                                required: ['query']
+                            }
+                        },
+                        {
+                            name: 'set_alarm',
+                            description: 'Sets an alarm at a specific hour and minute.',
+                            parameters: {
+                                type: 'OBJECT',
+                                properties: {
+                                    hour: {
+                                        type: 'INTEGER',
+                                        description: 'Hour in 24-hour format (0-23)'
+                                    },
+                                    minute: {
+                                        type: 'INTEGER',
+                                        description: 'Minute (0-59)'
+                                    },
+                                    message: {
+                                        type: 'STRING',
+                                        description: 'Optional label for the alarm'
+                                    }
+                                },
+                                required: ['hour', 'minute']
+                            }
+                        },
+                        {
+                            name: 'set_timer',
+                            description: 'Sets a countdown timer for a number of seconds.',
+                            parameters: {
+                                type: 'OBJECT',
+                                properties: {
+                                    seconds: {
+                                        type: 'INTEGER',
+                                        description: 'Duration in seconds'
+                                    },
+                                    message: {
+                                        type: 'STRING',
+                                        description: 'Optional label for the timer'
+                                    }
+                                },
+                                required: ['seconds']
+                            }
+                        },
+                        {
+                            name: 'get_battery_level',
+                            description: 'Returns the current device battery percentage.',
+                            parameters: {
+                                type: 'OBJECT',
+                                properties: {}
                             }
                         },
                         {
@@ -388,9 +465,14 @@
         if (message.setupComplete) {
             log('setupComplete received!', 'ok');
             isSetupComplete = true;
+            isConnecting = false;
+            isRunning = true;
             setDot('connected');
-            setStatus('Sun rahi hoon...', 'active');
             setOrbState('listening');
+            setButtonState('running');
+            setStatus('Sun rahi hoon...', 'active');
+            // Send auto-greeting trigger
+            sendAutoGreeting();
             return;
         }
 
@@ -423,6 +505,21 @@
         }
     }
 
+    function sendAutoGreeting() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        const greetingMessage = {
+            clientContent: {
+                turns: [{
+                    role: 'user',
+                    parts: [{ text: AUTO_GREETING }]
+                }],
+                turnComplete: true
+            }
+        };
+        ws.send(JSON.stringify(greetingMessage));
+        log('Auto-greeting sent', 'ok');
+    }
+
     function handleToolCall(toolCall) {
         const functionCalls = toolCall.functionCalls || [];
         const responses = [];
@@ -435,6 +532,18 @@
             switch (name) {
                 case 'open_app':
                     result = handleOpenApp(args.app_name);
+                    break;
+                case 'search_youtube':
+                    result = handleSearchYouTube(args.query);
+                    break;
+                case 'set_alarm':
+                    result = handleSetAlarm(args.hour, args.minute, args.message || 'Aura Alarm');
+                    break;
+                case 'set_timer':
+                    result = handleSetTimer(args.seconds, args.message || 'Aura Timer');
+                    break;
+                case 'get_battery_level':
+                    result = handleGetBatteryLevel();
                     break;
                 case 'toggle_flashlight':
                     result = handleToggleFlashlight(args.state);
@@ -473,6 +582,40 @@
         return 'bridge_unavailable';
     }
 
+    function handleSearchYouTube(query) {
+        if (window.AndroidBridge && window.AndroidBridge.search_youtube) {
+            const result = window.AndroidBridge.search_youtube(query);
+            setStatus('YouTube par search kar rahi hoon...', 'active');
+            return result;
+        }
+        return 'bridge_unavailable';
+    }
+
+    function handleSetAlarm(hour, minute, message) {
+        if (window.AndroidBridge && window.AndroidBridge.set_alarm) {
+            const result = window.AndroidBridge.set_alarm(hour, minute, message);
+            setStatus('Alarm set kar rahi hoon...', 'active');
+            return result;
+        }
+        return 'bridge_unavailable';
+    }
+
+    function handleSetTimer(seconds, message) {
+        if (window.AndroidBridge && window.AndroidBridge.set_timer) {
+            const result = window.AndroidBridge.set_timer(seconds, message);
+            setStatus('Timer set kar rahi hoon...', 'active');
+            return result;
+        }
+        return 'bridge_unavailable';
+    }
+
+    function handleGetBatteryLevel() {
+        if (window.AndroidBridge && window.AndroidBridge.get_battery_level) {
+            return window.AndroidBridge.get_battery_level();
+        }
+        return 'bridge_unavailable';
+    }
+
     function handleToggleFlashlight(state) {
         if (window.AndroidBridge && window.AndroidBridge.toggle_flashlight) {
             const result = window.AndroidBridge.toggle_flashlight(state);
@@ -498,15 +641,26 @@
             setStatus('Pehle API key save karein', 'error');
             return;
         }
+        if (isConnecting || isRunning) return;
 
-        toggleBtn.disabled = true;
+        isConnecting = true;
+        setButtonState('connecting');
         setStatus('Connecting...', 'active');
         setDot('connecting');
-        debugLog.innerHTML = '';
-        debugLog.classList.add('visible');
-        log('Starting assistant...', 'ok');
+        log('Starting assistant (parallel connect)...', 'ok');
+
+        // Start foreground service immediately
+        try {
+            if (window.AndroidBridge && window.AndroidBridge.start_foreground_service) {
+                window.AndroidBridge.start_foreground_service();
+                log('Foreground service requested', 'ok');
+            }
+        } catch (e) {
+            log('FG service error: ' + e.message, 'error');
+        }
 
         try {
+            // Prepare playback AudioContext inside user gesture
             if (!playbackContext) {
                 playbackContext = new (window.AudioContext || window.webkitAudioContext)({
                     sampleRate: OUTPUT_SAMPLE_RATE
@@ -515,66 +669,88 @@
             await playbackContext.resume();
             log('Playback AudioContext resumed', 'ok');
 
-            await connectWebSocket(apiKey);
-            await startAudioCapture();
-            setButtonState(true);
-            setStatus('Sun rahi hoon...', 'active');
-            setOrbState('listening');
+            // Run mic capture and WebSocket connect in PARALLEL
+            const micPromise = startAudioCapture();
+            const wsPromise = connectWebSocket(apiKey);
+
+            await Promise.all([micPromise, wsPromise]);
+            log('Parallel init finished, waiting for setupComplete...', 'ok');
         } catch (err) {
             console.error('Start failed:', err);
             log('Start failed: ' + err.message, 'error');
             setStatus('Start fail ho gaya', 'error');
-            setDot('error');
             stopAssistant();
-        } finally {
-            toggleBtn.disabled = false;
         }
     }
 
     function stopAssistant() {
-        if (processorNode) {
-            processorNode.disconnect();
-            processorNode = null;
-        }
-        if (sourceNode) {
-            sourceNode.disconnect();
-            sourceNode = null;
-        }
+        isConnecting = false;
+        isRunning = false;
+        isSetupComplete = false;
+
+        try {
+            if (processorNode) processorNode.disconnect();
+        } catch (_) {}
+        processorNode = null;
+
+        try {
+            if (sourceNode) sourceNode.disconnect();
+        } catch (_) {}
+        sourceNode = null;
+
         if (mediaStream) {
             mediaStream.getTracks().forEach(track => track.stop());
             mediaStream = null;
         }
         if (audioContext) {
-            audioContext.close();
+            try { audioContext.close(); } catch (_) {}
             audioContext = null;
         }
         if (playbackContext) {
-            playbackContext.close();
+            try { playbackContext.close(); } catch (_) {}
             playbackContext = null;
         }
         if (ws) {
-            ws.close();
+            try { ws.close(); } catch (_) {}
             ws = null;
         }
         audioQueue = [];
         isPlaying = false;
-        isSetupComplete = false;
         micStarted = false;
-        setButtonState(false);
+
+        // Stop foreground service
+        try {
+            if (window.AndroidBridge && window.AndroidBridge.stop_foreground_service) {
+                window.AndroidBridge.stop_foreground_service();
+            }
+        } catch (_) {}
+
+        setButtonState('idle');
         setOrbState('idle');
         setDot('');
         setStatus('Tap Start to begin', '');
+        log('Assistant stopped', 'ok');
     }
+
+    // Expose stop hook for native notification "Stop" button
+    window.__auraStopFromNative = function () {
+        log('Stop received from native notification', 'ok');
+        stopAssistant();
+    };
 
     // ==================== Event Listeners ====================
     saveKeyBtn.addEventListener('click', saveApiKey);
 
     toggleBtn.addEventListener('click', function () {
-        if (isRunning) {
+        if (isRunning || isConnecting) {
             stopAssistant();
         } else {
             startAssistant();
         }
+    });
+
+    logsToggle.addEventListener('click', function () {
+        debugLog.classList.toggle('visible');
     });
 
     // ==================== Init ====================
