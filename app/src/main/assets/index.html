@@ -260,7 +260,6 @@
             cursor: not-allowed;
         }
 
-        /* Floating Logs Toggle */
         .logs-toggle {
             position: fixed;
             top: 70px;
@@ -282,7 +281,6 @@
             transform: scale(0.95);
         }
 
-        /* Floating Debug Log */
         .debug-log {
             position: fixed;
             top: 104px;
@@ -311,25 +309,11 @@
         .debug-log .log-line {
             word-break: break-all;
         }
-
-        .debug-log .log-error {
-            color: #f87171;
-        }
-
-        .debug-log .log-ok {
-            color: #4ade80;
-        }
     </style>
 </head>
 <body>
     <div class="top-bar">
-        <input
-            type="password"
-            id="apiKeyInput"
-            class="api-input"
-            placeholder="Gemini API Key"
-            autocomplete="off"
-        />
+        <input type="password" id="apiKeyInput" class="api-input" placeholder="Gemini API Key" autocomplete="off" />
         <button id="saveKeyBtn" class="save-btn">Save Key</button>
         <div id="statusDot" class="status-dot"></div>
     </div>
@@ -350,6 +334,146 @@
     <button id="logsToggle" class="logs-toggle">Logs</button>
     <div class="debug-log" id="debugLog"></div>
 
-    <script src="app.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const apiKeyInput = document.getElementById('apiKeyInput');
+            const saveKeyBtn = document.getElementById('saveKeyBtn');
+            const statusDot = document.getElementById('statusDot');
+            const orb = document.getElementById('orb');
+            const ring1 = document.getElementById('ring1');
+            const ring2 = document.getElementById('ring2');
+            const statusText = document.getElementById('statusText');
+            const toggleBtn = document.getElementById('toggleBtn');
+            const debugLog = document.getElementById('debugLog');
+            const logsToggle = document.getElementById('logsToggle');
+
+            let isRunning = false;
+
+            function log(msg) {
+                const line = document.createElement('div');
+                line.className = 'log-line';
+                line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
+                debugLog.appendChild(line);
+                debugLog.scrollTop = debugLog.scrollHeight;
+                while (debugLog.children.length > 50) {
+                    debugLog.removeChild(debugLog.firstChild);
+                }
+            }
+
+            function setStatus(text, active) {
+                statusText.textContent = text;
+                statusText.className = 'status-text' + (active ? ' active' : '');
+            }
+
+            function setDot(mode) {
+                statusDot.className = 'status-dot' + (mode ? ' ' + mode : '');
+            }
+
+            function setOrbState(state) {
+                orb.className = 'orb ' + state;
+                ring1.classList.toggle('active', state === 'listening' || state === 'speaking');
+                ring2.classList.toggle('active', state === 'listening' || state === 'speaking');
+            }
+
+            function setButtonState(running) {
+                isRunning = running;
+                toggleBtn.textContent = running ? 'End Call' : 'Start Assistant';
+                toggleBtn.classList.toggle('running', running);
+            }
+
+            function loadApiKey() {
+                try {
+                    if (window.AndroidBridge && window.AndroidBridge.load_api_key) {
+                        const saved = window.AndroidBridge.load_api_key();
+                        if (saved) apiKeyInput.value = saved;
+                    }
+                } catch (e) {
+                    log('load key error: ' + e.message);
+                }
+            }
+
+            function saveApiKey() {
+                const key = apiKeyInput.value.trim();
+                if (!key) {
+                    setStatus('API key khali hai', false);
+                    return;
+                }
+                try {
+                    if (window.AndroidBridge && window.AndroidBridge.save_api_key) {
+                        window.AndroidBridge.save_api_key(key);
+                    }
+                } catch (e) {
+                    log('save key error: ' + e.message);
+                }
+                setStatus('API key save ho gayi', true);
+                log('API key saved');
+                setTimeout(() => {
+                    if (!isRunning) setStatus('Tap Start to begin', false);
+                }, 1500);
+            }
+
+            function startAssistant() {
+                const apiKey = apiKeyInput.value.trim();
+                if (!apiKey) {
+                    setStatus('Pehle API key save karein', false);
+                    return;
+                }
+                setDot('connecting');
+                setStatus('Connecting...', true);
+                setButtonState(true);
+                setOrbState('listening');
+                try {
+                    if (window.AndroidBridge && window.AndroidBridge.start_assistant) {
+                        window.AndroidBridge.start_assistant(apiKey);
+                        log('Service start requested');
+                    }
+                } catch (e) {
+                    log('start error: ' + e.message);
+                }
+                setTimeout(() => {
+                    if (isRunning) {
+                        setDot('connected');
+                        setStatus('Sun rahi hoon...', true);
+                        log('Connected (native service active)');
+                    }
+                }, 2500);
+            }
+
+            function stopAssistant() {
+                try {
+                    if (window.AndroidBridge && window.AndroidBridge.stop_assistant) {
+                        window.AndroidBridge.stop_assistant();
+                    }
+                } catch (e) {
+                    log('stop error: ' + e.message);
+                }
+                setButtonState(false);
+                setOrbState('idle');
+                setDot('');
+                setStatus('Tap Start to begin', false);
+                log('Service stopped');
+            }
+
+            saveKeyBtn.addEventListener('click', saveApiKey);
+
+            toggleBtn.addEventListener('click', function () {
+                if (isRunning) {
+                    stopAssistant();
+                } else {
+                    startAssistant();
+                }
+            });
+
+            logsToggle.addEventListener('click', function () {
+                debugLog.classList.toggle('visible');
+            });
+
+            loadApiKey();
+            setOrbState('idle');
+            setStatus('Tap Start to begin', false);
+        })();
+    </script>
 </body>
 </html>
