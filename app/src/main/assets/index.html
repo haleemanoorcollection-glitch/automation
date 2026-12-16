@@ -283,19 +283,21 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 8px 12px;
+            padding: 8px 10px;
             background: rgba(18, 18, 22, 0.9);
             border-bottom: 1px solid rgba(139, 92, 246, 0.2);
             flex-shrink: 0;
-            gap: 8px;
+            gap: 6px;
+            overflow-x: auto;
         }
 
         .studio-title {
-            font-size: 14px;
+            font-size: 13px;
             font-weight: 700;
             color: #c4b5fd;
             flex: 1;
             text-align: center;
+            white-space: nowrap;
         }
 
         .tool-btn {
@@ -304,10 +306,11 @@
             color: #c4b5fd;
             font-size: 11px;
             font-weight: 600;
-            padding: 7px 12px;
+            padding: 7px 10px;
             border-radius: 8px;
             cursor: pointer;
             white-space: nowrap;
+            flex-shrink: 0;
         }
 
         .tool-btn:active {
@@ -766,6 +769,7 @@
                 <button class="tool-btn" id="previewToggleBtn">Mobile</button>
                 <button class="tool-btn" id="codeToggleBtn">Code</button>
                 <button class="tool-btn" id="downloadHtmlBtn">Download</button>
+                <button class="tool-btn" id="resetHtmlBtn">Reset</button>
             </div>
             <div class="studio-banner" id="studioBanner">Website is updated by Aura...</div>
             <div class="studio-frame-wrap">
@@ -824,7 +828,6 @@
                 </button>
             </div>
 
-            <!-- Key 1 -->
             <div class="key-section">
                 <label class="key-label">Aura Voice API <span style="color:#ef4444;font-size:10px;">(Required)</span></label>
                 <div class="key-input-row">
@@ -841,7 +844,6 @@
                 </div>
             </div>
 
-            <!-- Key 2 -->
             <div class="key-section">
                 <label class="key-label">Aura Brain API <span style="color:#ef4444;font-size:10px;">(Required)</span></label>
                 <div class="key-input-row">
@@ -858,7 +860,6 @@
                 </div>
             </div>
 
-            <!-- Key 3 -->
             <div class="key-section">
                 <label class="key-label">Optional API (Brain) <span class="optional-tag">(Optional backup)</span></label>
                 <div class="key-input-row">
@@ -877,7 +878,6 @@
 
             <div class="divider"></div>
 
-            <!-- Debug tools moved inside Settings -->
             <div class="debug-tools-row">
                 <button id="testTapBtn" class="pill-btn">Test Tap</button>
                 <button id="logsBtn" class="pill-btn">Toggle Logs</button>
@@ -905,6 +905,7 @@
             const previewToggleBtn = document.getElementById('previewToggleBtn');
             const codeToggleBtn = document.getElementById('codeToggleBtn');
             const downloadHtmlBtn = document.getElementById('downloadHtmlBtn');
+            const resetHtmlBtn = document.getElementById('resetHtmlBtn');
             const studioMenuBtn = document.getElementById('studioMenuBtn');
 
             const hamburgerBtn = document.getElementById('hamburgerBtn');
@@ -928,6 +929,8 @@
 
             let isRunning = false;
             let currentSavedHtml = '';
+
+            const PLACEHOLDER_HTML = '<!DOCTYPE html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;font-family:-apple-system,sans-serif;background:#121216;color:#c4b5fd;"><div style="text-align:center;padding:24px;"><div style="font-size:22px;font-weight:800;margin-bottom:10px;background:linear-gradient(135deg,#A855F7,#8B5CF6);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">Live Web Studio</div><p style="font-size:14px;color:#a1a1aa;max-width:260px;margin:0 auto;line-height:1.6;">Ask Aura to create or update your website!</p></div></body></html>';
 
             // ==================== Helpers ====================
             function setStatus(text, active) {
@@ -981,6 +984,40 @@
                 closeDrawer();
             }
 
+            // ==================== Link-Interception Script for Iframe ====================
+            // Prevents clicking any <a>/<button> inside the preview from navigating
+            // the iframe to index.html (which caused the "mirror screen" bug).
+            const IFRAME_LOCK_SCRIPT = '<script>' +
+                'document.addEventListener("click", function(e) {' +
+                '  var el = e.target;' +
+                '  while (el && el !== document) {' +
+                '    if (el.tagName === "A" || el.tagName === "BUTTON" || el.getAttribute("role") === "button") {' +
+                '      e.preventDefault();' +
+                '      e.stopPropagation();' +
+                '      return false;' +
+                '    }' +
+                '    el = el.parentElement;' +
+                '  }' +
+                '}, true);' +
+                'document.addEventListener("submit", function(e) { e.preventDefault(); return false; }, true);' +
+                '<\/script>';
+
+            function injectLockScript(html) {
+                if (!html) return PLACEHOLDER_HTML;
+                const lower = html.toLowerCase();
+                const bodyCloseIdx = lower.lastIndexOf('</body>');
+                if (bodyCloseIdx !== -1) {
+                    return html.substring(0, bodyCloseIdx) + IFRAME_LOCK_SCRIPT + html.substring(bodyCloseIdx);
+                }
+                return html + IFRAME_LOCK_SCRIPT;
+            }
+
+            function renderWebsiteInFrame(html) {
+                const safeHtml = injectLockScript(html || PLACEHOLDER_HTML);
+                studioFrame.srcdoc = safeHtml;
+                studioCodeView.textContent = html || PLACEHOLDER_HTML;
+            }
+
             // ==================== Logs API ====================
             window.__auraAppendLog = function (msg) {
                 const line = document.createElement('div');
@@ -1001,8 +1038,7 @@
             window.__auraPushWebsite = function (html) {
                 try {
                     currentSavedHtml = html;
-                    studioFrame.srcdoc = html;
-                    studioCodeView.textContent = html;
+                    renderWebsiteInFrame(html);
                     studioBanner.classList.remove('visible');
                     void studioBanner.offsetWidth;
                     studioBanner.classList.add('visible');
@@ -1019,16 +1055,17 @@
                         const html = window.AndroidBridge.load_website_html();
                         if (html && html.length > 20) {
                             currentSavedHtml = html;
-                            studioFrame.srcdoc = html;
-                            studioCodeView.textContent = html;
+                            renderWebsiteInFrame(html);
                         } else {
-                            const placeholder = '<html><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;background:#f8fafc;color:#64748b;"><div style="text-align:center;padding:20px;"><h2 style="color:#8B5CF6;margin-bottom:8px;">Live Web Studio</h2><p style="font-size:14px;">Ask Aura to create or update your website!</p></div></body></html>';
-                            studioFrame.srcdoc = placeholder;
-                            studioCodeView.textContent = placeholder;
+                            currentSavedHtml = '';
+                            renderWebsiteInFrame(PLACEHOLDER_HTML);
                         }
+                    } else {
+                        renderWebsiteInFrame(PLACEHOLDER_HTML);
                     }
                 } catch (e) {
                     appendLocalLog('[Studio] load error: ' + e.message);
+                    renderWebsiteInFrame(PLACEHOLDER_HTML);
                 }
             }
 
@@ -1057,6 +1094,23 @@
                     }
                 } catch (e) {
                     appendLocalLog('[Studio] download error: ' + e.message);
+                }
+            });
+
+            // ==================== Reset Button ====================
+            resetHtmlBtn.addEventListener('click', function () {
+                try {
+                    currentSavedHtml = '';
+                    if (window.AndroidBridge && window.AndroidBridge.reset_website_html) {
+                        window.AndroidBridge.reset_website_html();
+                    }
+                    renderWebsiteInFrame(PLACEHOLDER_HTML);
+                    studioBanner.classList.remove('visible');
+                    appendLocalLog('[Studio] Website reset to placeholder');
+                    setStatus('Website reset', true);
+                    setTimeout(function () { setStatus('Ready', false); }, 1800);
+                } catch (e) {
+                    appendLocalLog('[Studio] reset error: ' + e.message);
                 }
             });
 
@@ -1220,4 +1274,4 @@
         })();
     </script>
 </body>
-    </html>
+</html>
