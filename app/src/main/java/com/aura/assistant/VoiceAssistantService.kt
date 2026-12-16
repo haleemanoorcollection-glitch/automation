@@ -33,8 +33,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -80,6 +82,12 @@ class VoiceAssistantService : Service() {
 
     private lateinit var cameraManager: CameraManager
     private lateinit var audioManager: AudioManager
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
 
     override fun onCreate() {
         super.onCreate()
@@ -377,7 +385,7 @@ class VoiceAssistantService : Service() {
 
         declarations.put(JSONObject().apply {
             put("name", "type_text_on_screen")
-            put("description", "Types text into the lowest visible editable input field on screen (works even if keyboard is closed, e.g. WhatsApp message box). In Chrome/search bars, presses Enter automatically.")
+            put("description", "Types text into the lowest visible editable input field on screen. In Chrome/search bars, presses Enter automatically.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -430,7 +438,7 @@ class VoiceAssistantService : Service() {
 
         declarations.put(JSONObject().apply {
             put("name", "click_text")
-            put("description", "Finds a visible text or content description on screen and clicks it (e.g. Skip, Send, Subscribe, video title).")
+            put("description", "Finds a visible text or content description on screen and clicks it.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -445,7 +453,7 @@ class VoiceAssistantService : Service() {
 
         declarations.put(JSONObject().apply {
             put("name", "read_screen")
-            put("description", "Reads all visible text on the current screen and returns it so you can summarize or translate it.")
+            put("description", "Reads all visible text on the current screen and returns it.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject())
@@ -512,6 +520,23 @@ class VoiceAssistantService : Service() {
             })
         })
 
+        // ==================== NEW: Vision Agent Tool ====================
+
+        declarations.put(JSONObject().apply {
+            put("name", "execute_screen_task")
+            put("description", "Runs a multi-step vision-guided automation on the current screen. Example goals: 'Open WhatsApp, search Ahmad, open chat and type Main late aaunga', 'Play the first YouTube video'. Uses Set-of-Mark numbering and fallback vision models.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("goal", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "Natural language goal describing what to do on screen")
+                    })
+                })
+                put("required", JSONArray().put("goal"))
+            })
+        })
+
         return declarations
     }
 
@@ -565,6 +590,23 @@ class VoiceAssistantService : Service() {
                     put("role", "user")
                     put("parts", JSONArray().put(JSONObject().apply {
                         put("text", "[START_GREETING]")
+                    }))
+                }))
+                put("turnComplete", true)
+            })
+        }
+        ws.send(msg.toString())
+    }
+
+    private fun sendSpeakToGemini(text: String) {
+        val ws = webSocket ?: return
+        if (ws.readyState() != okhttp3.WebSocket.OPEN) return
+        val msg = JSONObject().apply {
+            put("clientContent", JSONObject().apply {
+                put("turns", JSONArray().put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().put(JSONObject().apply {
+                        put("text", "[SPEAK_NOW] $text")
                     }))
                 }))
                 put("turnComplete", true)
@@ -676,9 +718,217 @@ class VoiceAssistantService : Service() {
             "search_google" -> searchGoogle(args.optString("query", ""))
             "navigate_to" -> navigateTo(args.optString("destination", ""))
             "open_setting_panel" -> openSettingPanel(args.optString("panel_type", ""))
+            "execute_screen_task" -> executeScreenTask(args.optString("goal", ""))
             else -> "unknown_tool"
         }
     }
+
+    // ==================== Vision-Action Loop (Set-of-Mark + 3-Key Fallback) ====================
+
+    private fun executeScreenTask(goal: String): String {
+        if (goal.isBlank()) return "empty_goal"
+        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
+
+        serviceScope.launch {
+            runVisionActionLoop(goal)
+        }
+        return "vision_task_started"
+    }
+
+    private suspend fun runVisionActionLoop(goal: String) {
+        val maxSteps = 12
+
+        for (step in 1..maxSteps) {
+            if (!isRunning) break
+
+            // Capture Set-of-Mark screenshot
+            val capture = AuraAccessibilityService.captureSetOfMarkScreenshot()
+            if (capture == null || capture.first == null) {
+                sendSpeakToGemini("Screen capture nahi ho saka")
+                break
+            }
+
+            val base64Jpeg = capture.first!!
+            val coordMap = capture.second
+
+            // Ask Vision Brain for next action
+            val actionJson = queryVisionBrain(goal, base64Jpeg, coordMap, step)
+            if (actionJson == null) {
+                sendSpeakToGemini("Vision model se jawab nahi mila")
+                break
+            }
+
+            // Parse action
+            val action = actionJson.optString("action", "wait")
+            val clickId = actionJson.optInt("click_id", -1)
+            val text = actionJson.optString("text", "")
+            val speak = actionJson.optString("speak", "")
+            val requiresConfirmation = actionJson.optBoolean("requires_confirmation", false)
+            val done = actionJson.optBoolean("done", false)
+
+            // Speak status in parallel (send to Gemini 4 Live)
+            if (speak.isNotBlank()) {
+                sendSpeakToGemini(speak)
+            }
+
+            // If requires confirmation, pause and ask user
+            if (requiresConfirmation) {
+                sendSpeakToGemini("Confirm karein: $speak")
+                break
+            }
+
+            // Execute action
+            when (action.lowercase()) {
+                "tap" -> {
+                    if (clickId > 0 && coordMap.containsKey(clickId)) {
+                        val coords = coordMap[clickId]!!
+                        AuraAccessibilityService.tapAtRelative(
+                            coords.first / resources.displayMetrics.widthPixels.toFloat(),
+                            coords.second / resources.displayMetrics.heightPixels.toFloat()
+                        )
+                    }
+                }
+                "type" -> {
+                    if (text.isNotBlank()) {
+                        AuraAccessibilityService.typeText(text, autoEnter = false)
+                    }
+                }
+                "scroll_down" -> AuraAccessibilityService.scrollScreen("down")
+                "scroll_up" -> AuraAccessibilityService.scrollScreen("up")
+                "back" -> AuraAccessibilityService.performGlobalAction(
+                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
+                )
+                "home" -> AuraAccessibilityService.performGlobalAction(
+                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
+                )
+                "wait" -> { /* do nothing */ }
+            }
+
+            if (done) {
+                sendSpeakToGemini(speak.ifBlank { "Kaam mukammal ho gaya" })
+                break
+            }
+
+            delay(800)
+        }
+    }
+
+    private suspend fun queryVisionBrain(
+        goal: String,
+        base64Jpeg: String,
+        coordMap: Map<Int, Pair<Float, Float>>,
+        step: Int
+    ): JSONObject? {
+        val prefs = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+        val brainKey = prefs.getString("brain_api_key", "") ?: ""
+        val backupKey = prefs.getString("backup_api_key", "") ?: ""
+
+        if (brainKey.isBlank() && backupKey.isBlank()) {
+            return null
+        }
+
+        val models = listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash")
+        val keys = mutableListOf<String>()
+        if (brainKey.isNotBlank()) keys.add(brainKey)
+        if (backupKey.isNotBlank()) keys.add(backupKey)
+
+        // Build prompt
+        val tagList = coordMap.keys.sorted().joinToString(", ") { "[$it]" }
+        val prompt = """
+You are a phone automation agent. Goal: $goal
+
+Step: $step
+The screenshot has numbered purple tags: $tagList
+
+Respond ONLY with a JSON object (no markdown, no extra text):
+{"action":"tap|type|scroll_down|scroll_up|back|home|wait","click_id":4,"text":"...","speak":"Short Urdu status","requires_confirmation":false,"done":false}
+
+Rules:
+- Use click_id matching the number on the screenshot.
+- For typing, set action to "type" and put text in "text".
+- "speak" should be a short Pakistani Urdu status phrase.
+- Set requires_confirmation=true for Delete, Pay, Send Money.
+- Set done=true when the goal is complete.
+- If no click_id is needed, use -1.
+""".trimIndent()
+
+        for (key in keys) {
+            for (model in models) {
+                val result = callVisionModel(key, model, prompt, base64Jpeg)
+                if (result != null) {
+                    return result
+                }
+            }
+        }
+
+        return null
+    }
+
+    private suspend fun callVisionModel(
+        apiKey: String,
+        model: String,
+        prompt: String,
+        base64Jpeg: String
+    ): JSONObject? {
+        return try {
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+
+            val body = JSONObject().apply {
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("parts", JSONArray().apply {
+                        put(JSONObject().apply {
+                            put("text", prompt)
+                        })
+                        put(JSONObject().apply {
+                            put("inline_data", JSONObject().apply {
+                                put("mime_type", "image/jpeg")
+                                put("data", base64Jpeg)
+                            })
+                        })
+                    })
+                }))
+                put("generationConfig", JSONObject().apply {
+                    put("temperature", 0.1)
+                    put("maxOutputTokens", 256)
+                })
+            }
+
+            val request = Request.Builder()
+                .url(url)
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+
+            val response = httpClient.newCall(request).execute()
+            val responseBody = response.body?.string() ?: ""
+
+            if (!response.isSuccessful) {
+                // 429 or error → try next model
+                return null
+            }
+
+            val json = JSONObject(responseBody)
+            val candidates = json.optJSONArray("candidates")
+            if (candidates == null || candidates.length() == 0) return null
+
+            val content = candidates.getJSONObject(0).optJSONObject("content") ?: return null
+            val parts = content.optJSONArray("parts") ?: return null
+            if (parts.length() == 0) return null
+
+            val text = parts.getJSONObject(0).optString("text", "")
+            // Extract JSON from response (handle markdown code fences)
+            val jsonStart = text.indexOf("{")
+            val jsonEnd = text.lastIndexOf("}")
+            if (jsonStart >= 0 && jsonEnd > jsonStart) {
+                return JSONObject(text.substring(jsonStart, jsonEnd + 1))
+            }
+            return null
+        } catch (e: Exception) {
+            e.printStackTrace()
+            return null
+        }
+    }
+
+    // ==================== Existing Tools ====================
 
     private fun openApp(appName: String): String {
         val candidates: List<String> = when (appName.lowercase().trim()) {
@@ -805,7 +1055,6 @@ class VoiceAssistantService : Service() {
         return if (success) "video_$pos_tapped" else "tap_failed"
     }
 
-    // ==================== Samsung Alarm Fix ====================
     private fun setAlarm(hour: Int, minute: Int, message: String): String {
         if (hour !in 0..23 || minute !in 0..59) return "invalid_time"
         return try {
@@ -895,8 +1144,6 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    // ==================== Accessibility Tools ====================
-
     private fun closeOrNavigate(action: String): String {
         if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
         return when (action.lowercase().trim()) {
@@ -929,7 +1176,6 @@ class VoiceAssistantService : Service() {
 
         serviceScope.launch {
             try {
-                // 1. Launch requested WhatsApp
                 when (appType.lowercase().trim()) {
                     "whatsapp" -> openApp("whatsapp")
                     "whatsapp_business" -> openApp("whatsapp_business")
@@ -939,30 +1185,17 @@ class VoiceAssistantService : Service() {
 
                 delay(1600)
 
-                // 2. Find top Search button/icon and click
                 val searchClicked = AuraAccessibilityService.clickTopSearchButton()
-
                 if (!searchClicked) {
-                    // Fallback tap top-right search icon
                     AuraAccessibilityService.tapAtRelative(0.88f, 0.07f)
                 }
 
                 delay(700)
-
-                // 3. Set chat_name in top EditText
                 AuraAccessibilityService.setTextInTopSearchField(chatName)
-
                 delay(1300)
-
-                // 4. Tap first chat row at x=0.55w (away from DP), y=0.24h
                 AuraAccessibilityService.tapWhatsAppFirstChatRow()
-
                 delay(1000)
-
-                // 5. Set message into bottom EditText (focused or unfocused)
                 AuraAccessibilityService.setTextInBottomEditText(messageText)
-
-                // Do NOT press Send
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -990,7 +1223,6 @@ class VoiceAssistantService : Service() {
         return if (text.isBlank()) "screen_empty" else text
     }
 
-    // ==================== Media Control ====================
     private fun mediaControl(command: String): String {
         return try {
             val keyCode = when (command.lowercase().trim()) {
@@ -1009,7 +1241,6 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    // ==================== Web Search & Navigation ====================
     private fun searchGoogle(query: String): String {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return "empty_query"
@@ -1050,7 +1281,6 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    // ==================== Quick Settings Panel ====================
     private fun openSettingPanel(panelType: String): String {
         return try {
             val intent = when (panelType.lowercase().trim()) {
