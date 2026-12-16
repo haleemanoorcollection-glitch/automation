@@ -35,6 +35,12 @@ class AuraAccessibilityService : AccessibilityService() {
             instance?.testTap()
         }
 
+        fun getActivePackageName(): String? {
+            return try {
+                instance?.rootInActiveWindow?.packageName?.toString()
+            } catch (_: Exception) { null }
+        }
+
         fun performGlobalAction(action: Int): Boolean {
             return instance?.performGlobalActionInternal(action) ?: false
         }
@@ -115,8 +121,6 @@ class AuraAccessibilityService : AccessibilityService() {
             return instance?.extractScreenText() ?: ""
         }
 
-        // ==================== Screenshot for Visual Inspiration ====================
-
         fun captureScreenJpegBase64(): String? {
             return instance?.takeScreenshotBase64()
         }
@@ -149,8 +153,6 @@ class AuraAccessibilityService : AccessibilityService() {
         return super.performGlobalAction(action)
     }
 
-    // ==================== UI Log Broadcast ====================
-
     private fun uiLog(message: String) {
         try {
             val intent = Intent(ACTION_LOG).apply {
@@ -160,8 +162,6 @@ class AuraAccessibilityService : AccessibilityService() {
             sendBroadcast(intent)
         } catch (_: Exception) {}
     }
-
-    // ==================== Screenshot Capture (RAM only) ====================
 
     private fun takeScreenshotBase64(): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -186,7 +186,6 @@ class AuraAccessibilityService : AccessibilityService() {
                             if (hw != null) {
                                 val soft = hw.copy(Bitmap.Config.ARGB_8888, false)
                                 hw.recycle()
-                                // Resize to 720px width to reduce payload
                                 val targetW = 720
                                 val scale = targetW.toFloat() / soft.width.toFloat()
                                 val targetH = (soft.height * scale).toInt()
@@ -215,8 +214,6 @@ class AuraAccessibilityService : AccessibilityService() {
         }
         return result
     }
-
-    // ==================== Clipboard Helper ====================
 
     private fun setClipboard(text: String) {
         try {
@@ -325,8 +322,6 @@ class AuraAccessibilityService : AccessibilityService() {
         return true
     }
 
-    // ==================== Screen Text Map ====================
-
     private fun buildScreenTextMap(): Pair<String, Map<Int, AccessibilityNodeInfo>>? {
         val root = rootInActiveWindow ?: return null
         val map = linkedMapOf<Int, AccessibilityNodeInfo>()
@@ -392,8 +387,6 @@ class AuraAccessibilityService : AccessibilityService() {
         }
         return currentId
     }
-
-    // ==================== Dual-Click Engine ====================
 
     private fun performDualClick(id: Int): Boolean {
         val map = buildScreenTextMap()?.second ?: return false
