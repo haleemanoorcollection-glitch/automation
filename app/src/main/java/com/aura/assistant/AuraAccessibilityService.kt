@@ -6,16 +6,22 @@ import android.accessibilityservice.GestureDescription
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
 class AuraAccessibilityService : AccessibilityService() {
 
     companion object {
+        const val ACTION_LOG = "com.aura.assistant.ACTION_UI_LOG"
+        const val EXTRA_LOG_MSG = "log_msg"
+
         @Volatile
         private var instance: AuraAccessibilityService? = null
 
@@ -105,6 +111,8 @@ class AuraAccessibilityService : AccessibilityService() {
         }
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -114,6 +122,7 @@ class AuraAccessibilityService : AccessibilityService() {
                 AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         ) ?: 0
         serviceInfo = info
+        uiLog("Accessibility Service Connected (gestures=${info?.capabilities ?: 0})")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -129,6 +138,18 @@ class AuraAccessibilityService : AccessibilityService() {
         return super.performGlobalAction(action)
     }
 
+    // ==================== UI Log Broadcast ====================
+
+    private fun uiLog(message: String) {
+        try {
+            val intent = Intent(ACTION_LOG).apply {
+                setPackage(packageName)
+                putExtra(EXTRA_LOG_MSG, "[A11y] $message")
+            }
+            sendBroadcast(intent)
+        } catch (_: Exception) {}
+    }
+
     // ==================== Clipboard Helper ====================
 
     private fun setClipboard(text: String) {
@@ -136,7 +157,9 @@ class AuraAccessibilityService : AccessibilityService() {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clip = ClipData.newPlainText("aura_text", text)
             cm.setPrimaryClip(clip)
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            uiLog("Clipboard error: ${e.message}")
+        }
     }
 
     // ==================== WhatsApp Step 2: Paste Search ====================
@@ -144,12 +167,15 @@ class AuraAccessibilityService : AccessibilityService() {
     private fun pasteToTopEditText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val maxTop = (screenH() * 0.25f).toInt()
-        val node = findTopEditText(root, maxTop) ?: return false
+        val node = findTopEditText(root, maxTop)
+        if (node == null) {
+            uiLog("Top EditText not found")
+            return false
+        }
 
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
 
-        // Try clipboard paste first
         setClipboard(text)
         val pasteArgs = Bundle().apply {
             putCharSequence(
@@ -157,14 +183,13 @@ class AuraAccessibilityService : AccessibilityService() {
                 text
             )
         }
-        // Primary: ACTION_PASTE (triggers WhatsApp search listener naturally)
         val pasted = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
         if (!pasted) {
-            // Fallback: ACTION_SET_TEXT
             node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, pasteArgs)
         }
 
         node.recycle()
+        uiLog("Pasted into search: $text (paste=$pasted)")
         return true
     }
 
@@ -173,9 +198,7 @@ class AuraAccessibilityService : AccessibilityService() {
     private fun tapChatBelowHeading(): Boolean {
         val root = rootInActiveWindow ?: return false
 
-        // Priority 1: "Chats" / "CHATS"
         var heading = findHeadingNode(root, "chats")
-        // Priority 2: Fallback "People" / "Contacts"
         if (heading == null) heading = findHeadingNode(root, "people")
         if (heading == null) heading = findHeadingNode(root, "contacts")
 
@@ -185,10 +208,11 @@ class AuraAccessibilityService : AccessibilityService() {
             val tapX = screenW() * 0.55f
             val tapY = rect.bottom + 90f
             heading.recycle()
+            uiLog("Chats heading found at y=${rect.bottom}; tapping ($tapX, $tapY)")
             return performTap(tapX, tapY)
         }
 
-        // Final fallback: fixed y at 24%
+        uiLog("Chats heading not found; fallback tap at 24%")
         return performTap(screenW() * 0.55f, screenH() * 0.24f)
     }
 
@@ -216,7 +240,11 @@ class AuraAccessibilityService : AccessibilityService() {
     private fun pasteToBottomEditText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val minTop = (screenH() * 0.5f).toInt()
-        val node = findLowestEditText(root, minTop) ?: return false
+        val node = findLowestEditText(root, minTop)
+        if (node == null) {
+            uiLog("Bottom EditText not found")
+            return false
+        }
 
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -234,6 +262,7 @@ class AuraAccessibilityService : AccessibilityService() {
         }
 
         node.recycle()
+        uiLog("Pasted into bottom box (paste=$pasted)")
         return true
     }
 
@@ -430,34 +459,44 @@ class AuraAccessibilityService : AccessibilityService() {
         path.moveTo(centerX, startY)
         path.lineTo(centerX, endY)
 
-        return try {
-            val stroke = GestureDescription.StrokeDescription(path, 0, 300)
-            val gesture = GestureDescription.Builder()
-                .addStroke(stroke)
-                .build()
-            dispatchGesture(gesture, null, null)
-        } catch (_: Exception) {
-            false
-        }
+        return dispatchGestureOnMain(path, 300, "scroll_$direction")
     }
 
-    // ==================== Gesture Tap Helper ====================
+    // ==================== Gesture Tap Helper (MAIN THREAD) ====================
 
     private fun screenW(): Float = resources.displayMetrics.widthPixels.toFloat()
     private fun screenH(): Float = resources.displayMetrics.heightPixels.toFloat()
 
     private fun performTap(x: Float, y: Float): Boolean {
-        return try {
-            val path = Path()
-            path.moveTo(x, y)
-            val stroke = GestureDescription.StrokeDescription(path, 0, 50)
-            val gesture = GestureDescription.Builder()
-                .addStroke(stroke)
-                .build()
-            dispatchGesture(gesture, null, null)
-        } catch (_: Exception) {
-            false
+        val path = Path()
+        path.moveTo(x, y)
+        return dispatchGestureOnMain(path, 50, "tap(${x.toInt()},${y.toInt()})")
+    }
+
+    private fun dispatchGestureOnMain(path: Path, durationMs: Long, label: String): Boolean {
+        val stroke = GestureDescription.StrokeDescription(path, 0, durationMs)
+        val gesture = GestureDescription.Builder()
+            .addStroke(stroke)
+            .build()
+
+        // Must dispatch on Main Looper thread
+        mainHandler.post {
+            try {
+                val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        uiLog("Gesture COMPLETED: $label")
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        uiLog("Gesture CANCELLED: $label")
+                    }
+                }, null)
+                uiLog("dispatchGesture($label) returned=$dispatched")
+            } catch (e: Exception) {
+                uiLog("dispatchGesture error: ${e.message}")
+            }
         }
+        return true
     }
 
     private fun performTapRelative(rx: Float, ry: Float): Boolean {
@@ -477,6 +516,15 @@ class AuraAccessibilityService : AccessibilityService() {
         return tapChatBelowHeading()
     }
 
+    // ==================== Test Tap ====================
+
+    fun testTap() {
+        val cx = screenW() / 2f
+        val cy = screenH() / 2f
+        uiLog("TestTap requested at ($cx, $cy)")
+        performTap(cx, cy)
+    }
+
     // ==================== Legacy Helpers ====================
 
     private fun performClickTopSearch(): Boolean {
@@ -494,7 +542,10 @@ class AuraAccessibilityService : AccessibilityService() {
                 val node = nodes[0]
                 val success = clickNode(node)
                 node.recycle()
-                if (success) return true
+                if (success) {
+                    uiLog("Search button clicked by id=$id")
+                    return true
+                }
             }
         }
 
@@ -502,16 +553,23 @@ class AuraAccessibilityService : AccessibilityService() {
         if (byDesc != null) {
             val success = clickNode(byDesc)
             byDesc.recycle()
-            if (success) return true
+            if (success) {
+                uiLog("Search button clicked by description")
+                return true
+            }
         }
 
         val byText = findNodeByText(root, "Search")
         if (byText != null) {
             val success = clickNode(byText)
             byText.recycle()
-            if (success) return true
+            if (success) {
+                uiLog("Search button clicked by text")
+                return true
+            }
         }
 
+        uiLog("Search button not found; fallback tap top-right")
         return performTap(screenW() * 0.88f, screenH() * 0.07f)
     }
 
