@@ -54,7 +54,8 @@ class VoiceAssistantService : Service() {
         const val ACTION_STOP = "com.aura.assistant.ACTION_STOP_ASSISTANT"
         const val EXTRA_API_KEY = "api_key"
 
-        const val WS_URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        const val WS_URL =
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         const val MODEL = "models/gemini-4-live"
         const val VOICE_NAME = "Leda"
 
@@ -64,7 +65,8 @@ class VoiceAssistantService : Service() {
         const val CHANNEL_CONFIG_OUT = AudioFormat.CHANNEL_OUT_MONO
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
 
-        const val SYSTEM_INSTRUCTION = "You are a friendly, intelligent female AI personal assistant from Pakistan. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam."
+        const val SYSTEM_INSTRUCTION =
+            "You are a friendly, intelligent female AI personal assistant from Pakistan. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam. When you receive [SPEAK_NOW] followed by text, speak that text aloud naturally in Urdu without adding extra commentary."
 
         @Volatile
         var isRunning: Boolean = false
@@ -79,6 +81,9 @@ class VoiceAssistantService : Service() {
     private var echoCanceler: AcousticEchoCanceler? = null
     private var isSetupComplete = false
     private var micJob: Job? = null
+
+    @Volatile
+    private var isSocketConnected: Boolean = false
 
     private lateinit var cameraManager: CameraManager
     private lateinit var audioManager: AudioManager
@@ -190,6 +195,7 @@ class VoiceAssistantService : Service() {
 
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                isSocketConnected = true
                 sendSetupMessage(webSocket)
             }
 
@@ -201,15 +207,30 @@ class VoiceAssistantService : Service() {
                 handleServerMessage(bytes.utf8())
             }
 
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                isSocketConnected = false
+                webSocket.close(1000, null)
+            }
+
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                isSocketConnected = false
                 t.printStackTrace()
                 stopSelfAndCleanup()
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                isSocketConnected = false
                 stopSelfAndCleanup()
             }
         })
+    }
+
+    private fun sendSocketMessage(payload: String) {
+        val ws = webSocket ?: return
+        if (!isSocketConnected) return
+        try {
+            ws.send(payload)
+        } catch (_: Exception) {}
     }
 
     private fun sendSetupMessage(ws: WebSocket) {
@@ -236,7 +257,9 @@ class VoiceAssistantService : Service() {
                 }))
             })
         }
-        ws.send(setup.toString())
+        try {
+            ws.send(setup.toString())
+        } catch (_: Exception) {}
     }
 
     private fun buildFunctionDeclarations(): JSONArray {
@@ -520,8 +543,6 @@ class VoiceAssistantService : Service() {
             })
         })
 
-        // ==================== NEW: Vision Agent Tool ====================
-
         declarations.put(JSONObject().apply {
             put("name", "execute_screen_task")
             put("description", "Runs a multi-step vision-guided automation on the current screen. Example goals: 'Open WhatsApp, search Ahmad, open chat and type Main late aaunga', 'Play the first YouTube video'. Uses Set-of-Mark numbering and fallback vision models.")
@@ -583,7 +604,6 @@ class VoiceAssistantService : Service() {
     }
 
     private fun sendGreetingTrigger() {
-        val ws = webSocket ?: return
         val msg = JSONObject().apply {
             put("clientContent", JSONObject().apply {
                 put("turns", JSONArray().put(JSONObject().apply {
@@ -595,12 +615,10 @@ class VoiceAssistantService : Service() {
                 put("turnComplete", true)
             })
         }
-        ws.send(msg.toString())
+        sendSocketMessage(msg.toString())
     }
 
     private fun sendSpeakToGemini(text: String) {
-        val ws = webSocket ?: return
-        if (ws.readyState() != okhttp3.WebSocket.OPEN) return
         val msg = JSONObject().apply {
             put("clientContent", JSONObject().apply {
                 put("turns", JSONArray().put(JSONObject().apply {
@@ -612,7 +630,7 @@ class VoiceAssistantService : Service() {
                 put("turnComplete", true)
             })
         }
-        ws.send(msg.toString())
+        sendSocketMessage(msg.toString())
     }
 
     // ==================== Mic Streaming ====================
@@ -623,7 +641,7 @@ class VoiceAssistantService : Service() {
             val buffer = ShortArray(2048)
             while (isSetupComplete && isRunning) {
                 val read = record.read(buffer, 0, buffer.size)
-                if (read > 0) {
+                if (read > 0 && isSocketConnected) {
                     val bytes = ShortArray(read).also { System.arraycopy(buffer, 0, it, 0, read) }
                     val byteArray = ByteArray(bytes.size * 2)
                     for (i in bytes.indices) {
@@ -640,7 +658,7 @@ class VoiceAssistantService : Service() {
                             })
                         })
                     }
-                    webSocket?.send(msg.toString())
+                    sendSocketMessage(msg.toString())
                 }
             }
         }
@@ -649,14 +667,16 @@ class VoiceAssistantService : Service() {
     // ==================== Audio Playback ====================
     private fun playAudioChunk(base64Data: String) {
         val track = audioTrack ?: return
-        val bytes = Base64.getDecoder().decode(base64Data)
-        val shorts = ShortArray(bytes.size / 2)
-        for (i in shorts.indices) {
-            val low = bytes[i * 2].toInt() and 0xFF
-            val high = bytes[i * 2 + 1].toInt()
-            shorts[i] = ((high shl 8) or low).toShort()
-        }
-        track.write(shorts, 0, shorts.size)
+        try {
+            val bytes = Base64.getDecoder().decode(base64Data)
+            val shorts = ShortArray(bytes.size / 2)
+            for (i in shorts.indices) {
+                val low = bytes[i * 2].toInt() and 0xFF
+                val high = bytes[i * 2 + 1].toInt()
+                shorts[i] = ((high shl 8) or low).toShort()
+            }
+            track.write(shorts, 0, shorts.size)
+        } catch (_: Exception) {}
     }
 
     // ==================== Tool Handling ====================
@@ -684,7 +704,7 @@ class VoiceAssistantService : Service() {
                 put("functionResponses", responses)
             })
         }
-        webSocket?.send(msg.toString())
+        sendSocketMessage(msg.toString())
     }
 
     private fun executeTool(name: String, args: JSONObject): String {
@@ -741,7 +761,6 @@ class VoiceAssistantService : Service() {
         for (step in 1..maxSteps) {
             if (!isRunning) break
 
-            // Capture Set-of-Mark screenshot
             val capture = AuraAccessibilityService.captureSetOfMarkScreenshot()
             if (capture == null || capture.first == null) {
                 sendSpeakToGemini("Screen capture nahi ho saka")
@@ -751,14 +770,12 @@ class VoiceAssistantService : Service() {
             val base64Jpeg = capture.first!!
             val coordMap = capture.second
 
-            // Ask Vision Brain for next action
             val actionJson = queryVisionBrain(goal, base64Jpeg, coordMap, step)
             if (actionJson == null) {
                 sendSpeakToGemini("Vision model se jawab nahi mila")
                 break
             }
 
-            // Parse action
             val action = actionJson.optString("action", "wait")
             val clickId = actionJson.optInt("click_id", -1)
             val text = actionJson.optString("text", "")
@@ -766,25 +783,24 @@ class VoiceAssistantService : Service() {
             val requiresConfirmation = actionJson.optBoolean("requires_confirmation", false)
             val done = actionJson.optBoolean("done", false)
 
-            // Speak status in parallel (send to Gemini 4 Live)
             if (speak.isNotBlank()) {
                 sendSpeakToGemini(speak)
             }
 
-            // If requires confirmation, pause and ask user
             if (requiresConfirmation) {
                 sendSpeakToGemini("Confirm karein: $speak")
                 break
             }
 
-            // Execute action
             when (action.lowercase()) {
                 "tap" -> {
                     if (clickId > 0 && coordMap.containsKey(clickId)) {
                         val coords = coordMap[clickId]!!
+                        val screenW = resources.displayMetrics.widthPixels.toFloat()
+                        val screenH = resources.displayMetrics.heightPixels.toFloat()
                         AuraAccessibilityService.tapAtRelative(
-                            coords.first / resources.displayMetrics.widthPixels.toFloat(),
-                            coords.second / resources.displayMetrics.heightPixels.toFloat()
+                            coords.first / screenW,
+                            coords.second / screenH
                         )
                     }
                 }
@@ -832,7 +848,6 @@ class VoiceAssistantService : Service() {
         if (brainKey.isNotBlank()) keys.add(brainKey)
         if (backupKey.isNotBlank()) keys.add(backupKey)
 
-        // Build prompt
         val tagList = coordMap.keys.sorted().joinToString(", ") { "[$it]" }
         val prompt = """
 You are a phone automation agent. Goal: $goal
@@ -902,7 +917,6 @@ Rules:
             val responseBody = response.body?.string() ?: ""
 
             if (!response.isSuccessful) {
-                // 429 or error → try next model
                 return null
             }
 
@@ -915,7 +929,6 @@ Rules:
             if (parts.length() == 0) return null
 
             val text = parts.getJSONObject(0).optString("text", "")
-            // Extract JSON from response (handle markdown code fences)
             val jsonStart = text.indexOf("{")
             val jsonEnd = text.lastIndexOf("}")
             if (jsonStart >= 0 && jsonEnd > jsonStart) {
@@ -964,7 +977,10 @@ Rules:
             }
             if (appName.lowercase().trim() == "files") {
                 val docIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(Uri.parse("content://com.android.externalstorage.documents/root/primary"), "vnd.android.document/root")
+                    setDataAndType(
+                        Uri.parse("content://com.android.externalstorage.documents/root/primary"),
+                        "vnd.android.document/root"
+                    )
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 try {
@@ -1367,6 +1383,7 @@ Rules:
     private fun stopSelfAndCleanup() {
         isRunning = false
         isSetupComplete = false
+        isSocketConnected = false
         micJob?.cancel()
         try { echoCanceler?.release() } catch (_: Exception) {}
         echoCanceler = null
@@ -1389,6 +1406,7 @@ Rules:
 
     override fun onDestroy() {
         isRunning = false
+        isSocketConnected = false
         try { echoCanceler?.release() } catch (_: Exception) {}
         try { audioRecord?.release() } catch (_: Exception) {}
         try { audioTrack?.release() } catch (_: Exception) {}
