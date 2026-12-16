@@ -1052,7 +1052,7 @@ Rules:
         if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
         val pos = if (position < 1) 1 else position
         val success = AuraAccessibilityService.tapVideoResult(pos)
-        return if (success) "video_$pos_tapped" else "tap_failed"
+        return if (success) "video_${pos}_tapped" else "tap_failed"
     }
 
     private fun setAlarm(hour: Int, minute: Int, message: String): String {
