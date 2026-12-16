@@ -38,7 +38,9 @@ class AuraAccessibilityService : AccessibilityService() {
         fun getActivePackageName(): String? {
             return try {
                 instance?.rootInActiveWindow?.packageName?.toString()
-            } catch (_: Exception) { null }
+            } catch (_: Exception) {
+                null
+            }
         }
 
         fun performGlobalAction(action: Int): Boolean {
