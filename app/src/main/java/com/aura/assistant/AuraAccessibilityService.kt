@@ -3,20 +3,12 @@ package com.aura.assistant
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
-import android.util.Base64
-import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import java.io.ByteArrayOutputStream
-import java.util.concurrent.Executor
 
 class AuraAccessibilityService : AccessibilityService() {
 
@@ -30,26 +22,35 @@ class AuraAccessibilityService : AccessibilityService() {
             return instance?.performGlobalActionInternal(action) ?: false
         }
 
-        fun typeText(text: String, autoEnter: Boolean = false): Boolean {
-            return instance?.injectText(text, autoEnter) ?: false
+        fun getScreenTextMap(): Pair<String, Map<Int, AccessibilityNodeInfo>>? {
+            return instance?.buildScreenTextMap()
         }
 
-        fun findAndClickNodeByText(text: String): Boolean {
-            return instance?.clickNodeByText(text) ?: false
+        fun executeClick(id: Int): Boolean {
+            return instance?.performDualClick(id) ?: false
         }
 
-        fun findAndClickNodeByDescription(desc: String): Boolean {
-            return instance?.clickNodeByDescription(desc) ?: false
+        fun executeType(id: Int, text: String, pressEnter: Boolean): Boolean {
+            return instance?.performType(id, text, pressEnter) ?: false
         }
 
-        fun findAndClickNodeByViewId(viewId: String): Boolean {
-            return instance?.clickNodeByViewId(viewId) ?: false
+        fun executeScroll(direction: String): Boolean {
+            return instance?.performScroll(direction) ?: false
         }
 
-        fun setTextOnNodeByViewId(viewId: String, text: String): Boolean {
-            return instance?.setTextByViewId(viewId, text) ?: false
+        fun executeBack(): Boolean {
+            return instance?.performGlobalActionInternal(
+                AccessibilityService.GLOBAL_ACTION_BACK
+            ) ?: false
         }
 
+        fun executeHome(): Boolean {
+            return instance?.performGlobalActionInternal(
+                AccessibilityService.GLOBAL_ACTION_HOME
+            ) ?: false
+        }
+
+        // Legacy helpers kept for VoiceAssistantService compatibility
         fun tapAtRelative(rx: Float, ry: Float): Boolean {
             return instance?.performTapRelative(rx, ry) ?: false
         }
@@ -74,8 +75,8 @@ class AuraAccessibilityService : AccessibilityService() {
             return instance?.performClickTopSearch() ?: false
         }
 
-        fun scrollScreen(direction: String): Boolean {
-            return instance?.performScroll(direction) ?: false
+        fun typeText(text: String, autoEnter: Boolean = false): Boolean {
+            return instance?.injectText(text, autoEnter) ?: false
         }
 
         fun clickText(targetText: String): Boolean {
@@ -84,17 +85,6 @@ class AuraAccessibilityService : AccessibilityService() {
 
         fun readScreenText(): String {
             return instance?.extractScreenText() ?: ""
-        }
-
-        // ==================== Set-of-Mark Vision Helpers ====================
-
-        /**
-         * Takes a RAM-only screenshot, resizes to 720px width, filters clickable/editable
-         * nodes, draws numbered tags [1][2][3] on the bitmap, and returns:
-         * Pair(base64Jpeg, map of clickId -> center coordinates)
-         */
-        fun captureSetOfMarkScreenshot(): Pair<String?, Map<Int, Pair<Float, Float>>>? {
-            return instance?.captureSetOfMark()
         }
     }
 
@@ -122,142 +112,214 @@ class AuraAccessibilityService : AccessibilityService() {
         return super.performGlobalAction(action)
     }
 
-    // ==================== Set-of-Mark Screenshot ====================
+    // ==================== Screen Text Map ====================
 
-    private fun captureSetOfMark(): Pair<String?, Map<Int, Pair<Float, Float>>>? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+    private fun buildScreenTextMap(): Pair<String, Map<Int, AccessibilityNodeInfo>>? {
+        val root = rootInActiveWindow ?: return null
+        val map = linkedMapOf<Int, AccessibilityNodeInfo>()
+        val sb = StringBuilder()
 
-        var resultBitmap: Bitmap? = null
-        var resultMap: Map<Int, Pair<Float, Float>> = emptyMap()
+        // Determine active package
+        val activePackage = root.packageName?.toString() ?: "unknown"
+        sb.append("ActiveApp: ").append(activePackage).append("\n")
 
-        try {
-            // Take screenshot via AccessibilityService (API 30+)
-            val latch = java.util.concurrent.CountDownLatch(1)
-            var screenshotBitmap: Bitmap? = null
+        var nextId = 1
+        collectNodes(root, map, sb, nextId, 45)
 
-            takeScreenshot(
-                Display.DEFAULT_DISPLAY,
-                mainExecutor,
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(screenshot: ScreenshotResult) {
-                        try {
-                            val hwBitmap = Bitmap.wrapHardwareBuffer(
-                                screenshot.hardwareBuffer,
-                                screenshot.colorSpace
-                            )
-                            screenshot.hardwareBuffer.close()
-                            if (hwBitmap != null) {
-                                screenshotBitmap = hwBitmap.copy(Bitmap.Config.ARGB_8888, false)
-                                hwBitmap.recycle()
-                            }
-                        } catch (_: Exception) {}
-                        latch.countDown()
-                    }
-
-                    override fun onFailure(errorCode: Int) {
-                        latch.countDown()
-                    }
-                }
-            )
-
-            latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
-            val rawBitmap = screenshotBitmap ?: return null
-
-            // Resize to 720px width
-            val targetWidth = 720
-            val scale = targetWidth.toFloat() / rawBitmap.width.toFloat()
-            val targetHeight = (rawBitmap.height * scale).toInt()
-            val resizedBitmap = Bitmap.createScaledBitmap(rawBitmap, targetWidth, targetHeight, true)
-            rawBitmap.recycle()
-
-            // Collect clickable/editable nodes (bounds >= 30x30px, max 25)
-            val root = rootInActiveWindow
-            val nodes = mutableListOf<NodeMark>()
-            if (root != null) {
-                collectClickableNodes(root, nodes, 25)
-            }
-
-            // Draw numbered tags on the resized bitmap
-            val canvas = Canvas(resizedBitmap)
-            val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#8B5CF6")
-                style = Paint.Style.FILL
-            }
-            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                textSize = 26f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                textAlign = Paint.Align.CENTER
-            }
-
-            val coordMap = mutableMapOf<Int, Pair<Float, Float>>()
-            val screenW = resources.displayMetrics.widthPixels.toFloat()
-            val screenH = resources.displayMetrics.heightPixels.toFloat()
-
-            nodes.forEachIndexed { index, nodeMark ->
-                val clickId = index + 1
-                val cx = nodeMark.centerX * scale
-                val cy = nodeMark.centerY * scale
-
-                // Draw circle background
-                canvas.drawCircle(cx, cy, 22f, tagPaint)
-
-                // Draw number text
-                val textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f
-                canvas.drawText(clickId.toString(), cx, textY, textPaint)
-
-                // Store original screen coordinates
-                coordMap[clickId] = Pair(nodeMark.centerX, nodeMark.centerY)
-            }
-
-            // Compress to 60% JPEG Base64
-            val outputStream = ByteArrayOutputStream()
-            resizedBitmap.compress(Bitmap.CompressFormat.JPEG, 60, outputStream)
-            resizedBitmap.recycle()
-
-            val base64 = Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
-            return Pair(base64, coordMap)
-
-        } catch (e: Exception) {
-            e.printStackTrace()
-            resultBitmap?.recycle()
-            return null
-        }
+        return Pair(sb.toString(), map)
     }
 
-    private data class NodeMark(
-        val centerX: Float,
-        val centerY: Float,
-        val text: String
-    )
-
-    private fun collectClickableNodes(
+    private fun collectNodes(
         node: AccessibilityNodeInfo?,
-        out: MutableList<NodeMark>,
+        map: MutableMap<Int, AccessibilityNodeInfo>,
+        sb: StringBuilder,
+        startId: Int,
         maxNodes: Int
-    ) {
-        if (node == null || out.size >= maxNodes) return
+    ): Int {
+        if (node == null) return startId
+        if (map.size >= maxNodes) return startId
 
         val rect = Rect()
         node.getBoundsInScreen(rect)
-
         val w = rect.width()
         val h = rect.height()
-        val isClickable = node.isClickable ||
-            node.isEditable ||
-            node.className?.toString()?.contains("Button") == true ||
-            node.className?.toString()?.contains("EditText") == true
 
-        if (node.isVisibleToUser && isClickable && w >= 30 && h >= 30) {
-            val text = node.text?.toString() ?: node.contentDescription?.toString() ?: ""
-            out.add(NodeMark(rect.centerX().toFloat(), rect.centerY().toFloat(), text))
+        val nodeText = node.text?.toString() ?: ""
+        val nodeDesc = node.contentDescription?.toString() ?: ""
+        val label = when {
+            nodeText.isNotBlank() -> nodeText
+            nodeDesc.isNotBlank() -> nodeDesc
+            else -> ""
+        }
+
+        val isEditable = node.isEditable || node.className?.toString() == "android.widget.EditText"
+        val isClickable = node.isClickable
+        val isVisible = node.isVisibleToUser
+
+        val shouldInclude = isVisible &&
+            w > 20 && h > 20 &&
+            (label.isNotBlank() || isClickable || isEditable)
+
+        var currentId = startId
+
+        if (shouldInclude && map.size < maxNodes) {
+            val id = currentId
+            currentId++
+
+            map[id] = AccessibilityNodeInfo.obtain(node)
+
+            val className = node.className?.toString() ?: "View"
+            val shortClass = className.substringAfterLast(".")
+
+            sb.append("[$id] ")
+                .append(shortClass)
+                .append(" | Label: \"")
+                .append(label.replace("\"", "'"))
+                .append("\" | Editable: ").append(isEditable)
+                .append(" | Clickable: ").append(isClickable)
+                .append(" | Size: ").append(w).append("x").append(h)
+                .append(" | Pos: (").append(rect.centerX()).append(", ").append(rect.centerY()).append(")")
+                .append("\n")
         }
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collectClickableNodes(child, out, maxNodes)
+            currentId = collectNodes(child, map, sb, currentId, maxNodes)
             child.recycle()
-            if (out.size >= maxNodes) break
+            if (map.size >= maxNodes) break
+        }
+
+        return currentId
+    }
+
+    // ==================== Dual-Click Engine ====================
+
+    private fun performDualClick(id: Int): Boolean {
+        val map = buildScreenTextMap()?.second ?: return false
+        val node = map[id] ?: return false
+
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        val cx = rect.exactCenterX()
+        val cy = rect.exactCenterY()
+
+        var actionSuccess = false
+
+        // Step 1: Try ACTION_CLICK on the node or nearest clickable ancestor (max 3 levels)
+        val clickable = findClickableAncestor(node, 3)
+        if (clickable != null) {
+            actionSuccess = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+
+        // Step 2: ALWAYS also dispatch a real finger tap at exact coordinates
+        // This fixes Chrome links, Calendar dates, and custom views where ACTION_CLICK is ignored
+        performTap(cx, cy)
+
+        node.recycle()
+        return actionSuccess || true // tap was dispatched
+    }
+
+    private fun findClickableAncestor(node: AccessibilityNodeInfo, maxDepth: Int): AccessibilityNodeInfo? {
+        if (node.isClickable) return node
+        var parent = node.parent
+        var depth = 0
+        while (parent != null && depth < maxDepth) {
+            if (parent.isClickable) return parent
+            val next = parent.parent
+            if (next != parent) parent.recycle()
+            parent = next
+            depth++
+        }
+        return null
+    }
+
+    // ==================== Type Engine ====================
+
+    private fun performType(id: Int, text: String, pressEnter: Boolean): Boolean {
+        val map = buildScreenTextMap()?.second ?: return false
+
+        var target: AccessibilityNodeInfo? = null
+
+        // Try specified ID first
+        val node = map[id]
+        if (node != null && (node.isEditable || node.className?.toString() == "android.widget.EditText")) {
+            target = node
+        }
+
+        // Fallback: find bottom-most visible EditText
+        if (target == null) {
+            target = findLowestEditText(rootInActiveWindow, 0)
+        }
+
+        if (target == null) return false
+
+        // Focus and click to open keyboard / activate field
+        target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+
+        val args = Bundle().apply {
+            putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                text
+            )
+        }
+        val setSuccess = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+
+        if (setSuccess && pressEnter) {
+            pressImeEnter(target)
+        }
+
+        target.recycle()
+        return setSuccess
+    }
+
+    private fun pressImeEnter(node: AccessibilityNodeInfo) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val action = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER
+                if (node.actionList.contains(action)) {
+                    node.performAction(action.id)
+                    return
+                }
+            }
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        } catch (_: Exception) {}
+    }
+
+    // ==================== Scroll / Back / Home ====================
+
+    private fun performScroll(direction: String): Boolean {
+        val width = screenW()
+        val height = screenH()
+        val centerX = width * 0.5f
+
+        val path = Path()
+        val startY: Float
+        val endY: Float
+
+        when (direction.lowercase().trim()) {
+            "down" -> {
+                startY = height * 0.78f
+                endY = height * 0.22f
+            }
+            "up" -> {
+                startY = height * 0.25f
+                endY = height * 0.78f
+            }
+            else -> return false
+        }
+
+        path.moveTo(centerX, startY)
+        path.lineTo(centerX, endY)
+
+        return try {
+            val stroke = GestureDescription.StrokeDescription(path, 0, 300)
+            val gesture = GestureDescription.Builder()
+                .addStroke(stroke)
+                .build()
+            dispatchGesture(gesture, null, null)
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -297,7 +359,7 @@ class AuraAccessibilityService : AccessibilityService() {
         return performTap(screenW() * 0.55f, screenH() * 0.24f)
     }
 
-    // ==================== Top Search / Bottom EditText Helpers ====================
+    // ==================== Legacy Helpers (kept intact) ====================
 
     private fun performClickTopSearch(): Boolean {
         val root = rootInActiveWindow ?: return false
@@ -417,8 +479,6 @@ class AuraAccessibilityService : AccessibilityService() {
         return best
     }
 
-    // ==================== Text Injection ====================
-
     private fun injectText(text: String, autoEnter: Boolean): Boolean {
         val root = rootInActiveWindow ?: return false
 
@@ -461,19 +521,6 @@ class AuraAccessibilityService : AccessibilityService() {
         return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    private fun pressImeEnter(node: AccessibilityNodeInfo) {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val action = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER
-                if (node.actionList.contains(action)) {
-                    node.performAction(action.id)
-                    return
-                }
-            }
-            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        } catch (_: Exception) {}
-    }
-
     private fun findEditableNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         if (node == null) return null
         if (node.isEditable && node.isVisibleToUser) return node
@@ -489,17 +536,13 @@ class AuraAccessibilityService : AccessibilityService() {
         return null
     }
 
-    // ==================== Click Helpers ====================
-
-    private fun clickNodeByText(text: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val node = findNodeByText(root, text)
-        if (node != null) {
-            val success = clickNode(node)
-            node.recycle()
+    private fun clickNode(node: AccessibilityNodeInfo): Boolean {
+        val clickable = findClickableAncestor(node, 3)
+        if (clickable != null) {
+            val success = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             return success
         }
-        return false
+        return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     private fun findNodeByText(node: AccessibilityNodeInfo?, text: String): AccessibilityNodeInfo? {
@@ -520,17 +563,6 @@ class AuraAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun clickNodeByDescription(desc: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val node = findNodeByDescription(root, desc)
-        if (node != null) {
-            val success = clickNode(node)
-            node.recycle()
-            return success
-        }
-        return false
-    }
-
     private fun findNodeByDescription(node: AccessibilityNodeInfo?, desc: String): AccessibilityNodeInfo? {
         if (node == null) return null
         val nodeDesc = node.contentDescription?.toString() ?: ""
@@ -547,30 +579,6 @@ class AuraAccessibilityService : AccessibilityService() {
             child.recycle()
         }
         return null
-    }
-
-    private fun clickNodeByViewId(viewId: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val nodes = root.findAccessibilityNodeInfosByViewId(viewId)
-        if (!nodes.isNullOrEmpty()) {
-            val node = nodes[0]
-            val success = clickNode(node)
-            node.recycle()
-            return success
-        }
-        return false
-    }
-
-    private fun setTextByViewId(viewId: String, text: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val nodes = root.findAccessibilityNodeInfosByViewId(viewId)
-        if (!nodes.isNullOrEmpty()) {
-            val node = nodes[0]
-            val success = setTextOnNode(node, text)
-            node.recycle()
-            return success
-        }
-        return false
     }
 
     private fun clickByTextOrDesc(targetText: String): Boolean {
@@ -608,69 +616,6 @@ class AuraAccessibilityService : AccessibilityService() {
         }
         return null
     }
-
-    private fun clickNode(node: AccessibilityNodeInfo): Boolean {
-        val clickable = findClickableParent(node)
-        if (clickable != null) {
-            val success = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            clickable.recycle()
-            return success
-        }
-        return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-    }
-
-    private fun findClickableParent(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isClickable) return node
-        var parent = node.parent
-        var depth = 0
-        while (parent != null && depth < 3) {
-            if (parent.isClickable) return parent
-            val next = parent.parent
-            if (next != parent) parent.recycle()
-            parent = next
-            depth++
-        }
-        return null
-    }
-
-    // ==================== Scroll ====================
-
-    private fun performScroll(direction: String): Boolean {
-        val width = screenW()
-        val height = screenH()
-        val centerX = width * 0.5f
-
-        val path = Path()
-        val startY: Float
-        val endY: Float
-
-        when (direction.lowercase().trim()) {
-            "down" -> {
-                startY = height * 0.78f
-                endY = height * 0.22f
-            }
-            "up" -> {
-                startY = height * 0.25f
-                endY = height * 0.78f
-            }
-            else -> return false
-        }
-
-        path.moveTo(centerX, startY)
-        path.lineTo(centerX, endY)
-
-        return try {
-            val stroke = GestureDescription.StrokeDescription(path, 0, 300)
-            val gesture = GestureDescription.Builder()
-                .addStroke(stroke)
-                .build()
-            dispatchGesture(gesture, null, null)
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    // ==================== Read Screen ====================
 
     private fun extractScreenText(): String {
         val root = rootInActiveWindow ?: return ""
