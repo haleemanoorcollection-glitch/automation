@@ -52,6 +52,8 @@ class VoiceAssistantService : Service() {
         const val NOTIFICATION_ID = 4201
         const val ACTION_START = "com.aura.assistant.ACTION_START_ASSISTANT"
         const val ACTION_STOP = "com.aura.assistant.ACTION_STOP_ASSISTANT"
+        const val ACTION_WEBSITE_UPDATED = "com.aura.assistant.ACTION_WEBSITE_UPDATED"
+        const val EXTRA_WEBSITE_HTML = "website_html"
         const val EXTRA_API_KEY = "api_key"
 
         const val WS_URL =
@@ -66,7 +68,7 @@ class VoiceAssistantService : Service() {
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
 
         const val SYSTEM_INSTRUCTION =
-            "You are a friendly, intelligent female AI personal assistant from Pakistan. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam. When you receive [SPEAK_NOW] followed by text, speak that text aloud naturally in Urdu without adding extra commentary. When the user asks to send a WhatsApp message, directly call send_whatsapp_message with app_type, chat_name, and message_text. When the user asks to type on screen, directly call type_text_on_screen."
+            "You are Aura, a friendly, intelligent female AI personal assistant from Pakistan, built as the Android app com.aura.assistant. Never call yourself any other name—always refer to yourself as Aura. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp, website). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main Aura hoon, sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam. When you receive [SPEAK_NOW] followed by text, speak that text aloud naturally in Urdu. When the user says 'Apni app kholo', 'Aura kholo', or 'Wapas app mein aao', call open_app with app_name='aura' to bring Aura back to the foreground. When the user asks to create or update a website, call update_website(instructions, use_screen_inspiration). This tool returns immediately—keep chatting warmly with the user while the website compiles in the background. When you receive [WEBSITE_READY] followed by instructions, tell the user in natural Pakistani Urdu that the website has been updated."
 
         @Volatile
         var isRunning: Boolean = false
@@ -89,9 +91,9 @@ class VoiceAssistantService : Service() {
     private lateinit var audioManager: AudioManager
 
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(45, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(45, TimeUnit.SECONDS)
         .build()
 
     override fun onCreate() {
@@ -266,8 +268,23 @@ class VoiceAssistantService : Service() {
         val declarations = JSONArray()
 
         declarations.put(JSONObject().apply {
+            put("name", "open_app")
+            put("description", "Opens an app on the device. Supported: aura (Aura's own app), youtube, whatsapp, whatsapp_business, whatsapp_copy, chrome, camera, clock, calendar, calculator, maps, gallery, settings, tiktok, instagram, facebook, playstore, files, dialer, phone.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("app_name", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "The name of the app to open")
+                    })
+                })
+                put("required", JSONArray().put("app_name"))
+            })
+        })
+
+        declarations.put(JSONObject().apply {
             put("name", "send_whatsapp_message")
-            put("description", "HIGH PRIORITY: Opens WhatsApp (normal/business/copy), searches for a chat by name using clipboard paste, taps the first chat row below the Chats heading, and pastes the message into the bottom input box. Does NOT press Send—leaves it ready for the user.")
+            put("description", "HIGH PRIORITY: Opens WhatsApp (normal/business/copy), searches for a chat by name using clipboard paste, taps the first chat row below the Chats heading, and pastes the message into the bottom input box. Does NOT press Send.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -304,17 +321,21 @@ class VoiceAssistantService : Service() {
         })
 
         declarations.put(JSONObject().apply {
-            put("name", "open_app")
-            put("description", "Opens an app on the device. Supported apps: youtube, whatsapp, whatsapp_business, whatsapp_copy, chrome, camera, clock, calendar, calculator, maps, gallery, settings, tiktok, instagram, facebook, playstore, files, dialer, phone.")
+            put("name", "update_website")
+            put("description", "Creates or updates the website in Live Web Studio. Returns immediately—website compiles in background. Optionally captures the current screen (e.g. Google Images, Pinterest, YouTube) for visual design inspiration.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
-                    put("app_name", JSONObject().apply {
+                    put("instructions", JSONObject().apply {
                         put("type", "STRING")
-                        put("description", "The name of the app to open")
+                        put("description", "What to build or change on the website")
+                    })
+                    put("use_screen_inspiration", JSONObject().apply {
+                        put("type", "BOOLEAN")
+                        put("description", "true to capture current screen as visual design reference")
                     })
                 })
-                put("required", JSONArray().put("app_name"))
+                put("required", JSONArray().put("instructions"))
             })
         })
 
@@ -545,13 +566,13 @@ class VoiceAssistantService : Service() {
 
         declarations.put(JSONObject().apply {
             put("name", "execute_screen_task")
-            put("description", "Runs a multi-step UI-tree-guided automation on the current screen using a fast text-only map of visible elements. Use only for complex multi-screen tasks not covered by send_whatsapp_message or type_text_on_screen.")
+            put("description", "Runs a multi-step UI-tree-guided automation on the current screen. Use only for complex tasks not covered by other tools.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
                     put("goal", JSONObject().apply {
                         put("type", "STRING")
-                        put("description", "Natural language goal describing what to do on screen")
+                        put("description", "Natural language goal")
                     })
                 })
                 put("required", JSONArray().put("goal"))
@@ -625,6 +646,21 @@ class VoiceAssistantService : Service() {
                     put("role", "user")
                     put("parts", JSONArray().put(JSONObject().apply {
                         put("text", "[SPEAK_NOW] $text")
+                    }))
+                }))
+                put("turnComplete", true)
+            })
+        }
+        sendSocketMessage(msg.toString())
+    }
+
+    private fun sendWebsiteReadyToGemini(instructions: String) {
+        val msg = JSONObject().apply {
+            put("clientContent", JSONObject().apply {
+                put("turns", JSONArray().put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().put(JSONObject().apply {
+                        put("text", "[WEBSITE_READY] Website is updated with: $instructions. Announce completion to the user in natural Pakistani Urdu.")
                     }))
                 }))
                 put("turnComplete", true)
@@ -709,13 +745,17 @@ class VoiceAssistantService : Service() {
 
     private fun executeTool(name: String, args: JSONObject): String {
         return when (name) {
+            "open_app" -> openApp(args.optString("app_name", ""))
             "send_whatsapp_message" -> sendWhatsAppMessage(
                 args.optString("app_type", "whatsapp"),
                 args.optString("chat_name", ""),
                 args.optString("message_text", "")
             )
             "type_text_on_screen" -> typeTextOnScreen(args.optString("text", ""))
-            "open_app" -> openApp(args.optString("app_name", ""))
+            "update_website" -> updateWebsite(
+                args.optString("instructions", ""),
+                args.optBoolean("use_screen_inspiration", false)
+            )
             "search_youtube" -> searchYouTube(args.optString("query", ""))
             "tap_video_result" -> tapVideoResult(args.optInt("position", 1))
             "set_alarm" -> setAlarm(
@@ -743,7 +783,165 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    // ==================== WhatsApp Bulletproof 5-Step Flow ====================
+    // ==================== Live Web Studio (Non-Blocking Parallel) ====================
+
+    private fun updateWebsite(instructions: String, useScreenInspiration: Boolean): String {
+        if (instructions.isBlank()) return "empty_instructions"
+
+        serviceScope.launch {
+            var screenshotJpegBase64: String? = null
+
+            if (useScreenInspiration) {
+                try {
+                    // Capture screenshot of current foreground screen (e.g. Google Images / Pinterest)
+                    screenshotJpegBase64 = AuraAccessibilityService.captureScreenJpegBase64()
+                } catch (_: Exception) {}
+            }
+
+            // Bring MainActivity to foreground so user sees Live Web Studio updating
+            try {
+                val intent = Intent(this@VoiceAssistantService, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                }
+                startActivity(intent)
+            } catch (_: Exception) {}
+
+            delay(600)
+
+            // Read current website HTML
+            val prefs = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+            val currentHtml = prefs.getString("saved_website_html", "") ?: ""
+
+            // Call Brain API with fallback chain
+            val newHtml = generateWebsiteViaBrain(instructions, currentHtml, screenshotJpegBase64)
+
+            if (newHtml != null && newHtml.length > 30) {
+                prefs.edit().putString("saved_website_html", newHtml).apply()
+
+                // Notify MainActivity to push to iframe
+                val updateIntent = Intent(ACTION_WEBSITE_UPDATED).apply {
+                    setPackage(packageName)
+                    putExtra(EXTRA_WEBSITE_HTML, newHtml)
+                }
+                sendBroadcast(updateIntent)
+
+                // Tell Gemini 4 Live to announce completion in Urdu
+                sendWebsiteReadyToGemini(instructions)
+            } else {
+                sendSpeakToGemini("Website update nahi ho saki. Brain API se jawab nahi mila.")
+            }
+        }
+
+        // Return immediately so Gemini Live never blocks
+        return "Started working on the website update; keep chatting warmly with the user while it compiles in the background."
+    }
+
+    private suspend fun generateWebsiteViaBrain(
+        instructions: String,
+        currentHtml: String,
+        screenshotJpegBase64: String?
+    ): String? {
+        val prefs = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+        val brainKey = prefs.getString("brain_api_key", "") ?: ""
+        val backupKey = prefs.getString("backup_api_key", "") ?: ""
+
+        if (brainKey.isBlank() && backupKey.isBlank()) return null
+
+        val models = listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash")
+        val keys = mutableListOf<String>()
+        if (brainKey.isNotBlank()) keys.add(brainKey)
+        if (backupKey.isNotBlank()) keys.add(backupKey)
+
+        val existing = if (currentHtml.isBlank()) "(No existing website yet — create a new beautiful mobile-first single-file website from scratch.)" else "Current HTML:\n```html\n$currentHtml\n```"
+
+        val prompt = """
+You are Aura's Website Builder Brain. Generate a complete, beautiful, mobile-first, single-file HTML website using Tailwind CSS via CDN.
+
+Instructions: $instructions
+$existing
+
+${if (screenshotJpegBase64 != null) "Reference screenshot is attached — replicate its visual style, colors, layout, and design language into the website." else ""}
+
+Requirements:
+- Single self-contained HTML file with Tailwind CDN `<script src="https://cdn.tailwindcss.com"></script>`
+- Modern, clean, premium design. Mobile-first responsive.
+- Include smooth gradients, modern typography, hover effects, and polished spacing.
+- NO placeholder text like "Lorem ipsum" — use meaningful content matching the instructions.
+- Return ONLY the raw HTML starting with `<!DOCTYPE html>` and ending with `</html>`. No markdown fences, no explanations.
+""".trimIndent()
+
+        for (key in keys) {
+            for (model in models) {
+                val html = callBrainForHtml(key, model, prompt, screenshotJpegBase64)
+                if (html != null && html.contains("<html", ignoreCase = true)) {
+                    return html
+                }
+            }
+        }
+        return null
+    }
+
+    private suspend fun callBrainForHtml(
+        apiKey: String,
+        model: String,
+        prompt: String,
+        screenshotJpegBase64: String?
+    ): String? {
+        return try {
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+
+            val parts = JSONArray()
+            parts.put(JSONObject().apply { put("text", prompt) })
+            if (screenshotJpegBase64 != null) {
+                parts.put(JSONObject().apply {
+                    put("inline_data", JSONObject().apply {
+                        put("mime_type", "image/jpeg")
+                        put("data", screenshotJpegBase64)
+                    })
+                })
+            }
+
+            val body = JSONObject().apply {
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("parts", parts)
+                }))
+                put("generationConfig", JSONObject().apply {
+                    put("temperature", 0.5)
+                    put("maxOutputTokens", 8192)
+                })
+            }
+
+            val request = Request.Builder()
+                .url(url)
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+
+            val response = httpClient.newCall(request).execute()
+            val responseBody = response.body?.string() ?: ""
+            if (!response.isSuccessful) return null
+
+            val json = JSONObject(responseBody)
+            val candidates = json.optJSONArray("candidates") ?: return null
+            if (candidates.length() == 0) return null
+
+            val content = candidates.getJSONObject(0).optJSONObject("content") ?: return null
+            val partsOut = content.optJSONArray("parts") ?: return null
+            if (partsOut.length() == 0) return null
+
+            var text = partsOut.getJSONObject(0).optString("text", "")
+            // Strip markdown fences if model added them
+            text = text.trim()
+            if (text.startsWith("```html")) text = text.removePrefix("```html").trim()
+            if (text.startsWith("```")) text = text.removePrefix("```").trim()
+            if (text.endsWith("```")) text = text.removeSuffix("```").trim()
+            return text
+        } catch (e: Exception) {
+            e.printStackTrace()
+            return null
+        }
+    }
+
+    // ==================== WhatsApp Flow ====================
 
     private fun sendWhatsAppMessage(appType: String, chatName: String, messageText: String): String {
         if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
@@ -751,7 +949,6 @@ class VoiceAssistantService : Service() {
 
         serviceScope.launch {
             try {
-                // Step 1: Launch requested WhatsApp
                 when (appType.lowercase().trim()) {
                     "whatsapp" -> openApp("whatsapp")
                     "whatsapp_business" -> openApp("whatsapp_business")
@@ -759,7 +956,6 @@ class VoiceAssistantService : Service() {
                     else -> openApp("whatsapp")
                 }
 
-                // Step 2: Wait, click search button, wait, paste chat_name into top EditText
                 delay(1500)
                 val searchClicked = AuraAccessibilityService.clickTopSearchButton()
                 if (!searchClicked) {
@@ -768,15 +964,11 @@ class VoiceAssistantService : Service() {
                 delay(600)
                 AuraAccessibilityService.pasteIntoTopSearchField(chatName)
 
-                // Step 3: Wait for results, tap first chat below "Chats" heading
                 delay(1300)
                 AuraAccessibilityService.tapFirstChatBelowChatsHeading()
 
-                // Step 4: Wait for chat to open, paste message into bottom EditText
                 delay(1000)
                 AuraAccessibilityService.pasteIntoBottomMessageBox(messageText)
-
-                // Do NOT press Send
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -785,17 +977,14 @@ class VoiceAssistantService : Service() {
         return "whatsapp_automation_started"
     }
 
-    // ==================== Direct Typing in Already-Open Chat ====================
-
     private fun typeTextOnScreen(text: String): String {
         if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
         if (text.isBlank()) return "empty_text"
-        // Direct paste into bottom EditText (skips WhatsApp launch + search)
         val success = AuraAccessibilityService.pasteIntoBottomMessageBox(text)
         return if (success) "text_pasted" else "text_paste_failed"
     }
 
-    // ==================== UI-Tree Vision-Action Loop ====================
+    // ==================== UI-Tree Vision Loop ====================
 
     private fun executeScreenTask(goal: String): String {
         if (goal.isBlank()) return "empty_goal"
@@ -836,31 +1025,20 @@ class VoiceAssistantService : Service() {
             val requiresConfirmation = actionJson.optBoolean("requires_confirmation", false)
             val done = actionJson.optBoolean("done", false)
 
-            if (speak.isNotBlank()) {
-                sendSpeakToGemini(speak)
-            }
-
+            if (speak.isNotBlank()) sendSpeakToGemini(speak)
             if (requiresConfirmation) {
                 sendSpeakToGemini("Confirm karein: $speak")
                 break
             }
 
             when (action) {
-                "click" -> {
-                    if (id > 0) {
-                        AuraAccessibilityService.executeClick(id)
-                    }
-                }
-                "type" -> {
-                    if (text.isNotBlank()) {
-                        AuraAccessibilityService.executeType(id, text, pressEnter)
-                    }
-                }
+                "click" -> if (id > 0) AuraAccessibilityService.executeClick(id)
+                "type" -> if (text.isNotBlank()) AuraAccessibilityService.executeType(id, text, pressEnter)
                 "scroll_down" -> AuraAccessibilityService.executeScroll("down")
                 "scroll_up" -> AuraAccessibilityService.executeScroll("up")
                 "back" -> AuraAccessibilityService.executeBack()
                 "home" -> AuraAccessibilityService.executeHome()
-                "wait" -> { /* do nothing */ }
+                "wait" -> {}
             }
 
             nodeMap.values.forEach { try { it.recycle() } catch (_: Exception) {} }
@@ -869,23 +1047,15 @@ class VoiceAssistantService : Service() {
                 sendSpeakToGemini(speak.ifBlank { "Kaam mukammal ho gaya" })
                 break
             }
-
             delay(700)
         }
     }
 
-    private suspend fun queryBrainWithTextMap(
-        goal: String,
-        textMap: String,
-        step: Int
-    ): JSONObject? {
+    private suspend fun queryBrainWithTextMap(goal: String, textMap: String, step: Int): JSONObject? {
         val prefs = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
         val brainKey = prefs.getString("brain_api_key", "") ?: ""
         val backupKey = prefs.getString("backup_api_key", "") ?: ""
-
-        if (brainKey.isBlank() && backupKey.isBlank()) {
-            return null
-        }
+        if (brainKey.isBlank() && backupKey.isBlank()) return null
 
         val models = listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash")
         val keys = mutableListOf<String>()
@@ -893,50 +1063,36 @@ class VoiceAssistantService : Service() {
         if (backupKey.isNotBlank()) keys.add(backupKey)
 
         val prompt = """
-You are a phone automation Brain agent controlling an Android device via UI tree text maps.
-Goal: $goal
+Phone automation Brain agent. Goal: $goal
 Step: $step
 
 Current Screen UI Tree Map:
 $textMap
 
 STRICT RULES:
-1. In WhatsApp (com.whatsapp / com.whatsapp.w4b), NEVER click a small left-side ImageView/DP icon (width < 250). Always click the wide chat row (width > 500) containing the contact/group name.
-2. When typing into a search bar (like WhatsApp Search or Chrome URL bar), set pressEnter: true.
-3. When typing a chat message into WhatsApp's bottom message box, set pressEnter: false and done: true—NEVER click the Send button unless the user explicitly asked to send it immediately.
-4. Respond STRICTLY in JSON (no markdown, no extra text):
+1. WhatsApp: NEVER click small ImageView/DP (width < 250). Always click wide chat row (width > 500).
+2. Typing in search bar: pressEnter: true.
+3. Typing chat message: pressEnter: false, done: true. NEVER click Send.
+4. Respond STRICTLY in JSON:
 {"action":"click|type|scroll_down|scroll_up|back|home|wait","id":4,"text":"...","pressEnter":false,"speak":"Short Urdu update","requires_confirmation":false,"done":false}
-5. Use id from the UI tree map above. If no id is needed, use -1.
-6. Set requires_confirmation=true for Delete, Pay, Send Money actions.
-7. Set done=true when the goal is complete.
 """.trimIndent()
 
         for (key in keys) {
             for (model in models) {
                 val result = callTextBrainModel(key, model, prompt)
-                if (result != null) {
-                    return result
-                }
+                if (result != null) return result
             }
         }
-
         return null
     }
 
-    private suspend fun callTextBrainModel(
-        apiKey: String,
-        model: String,
-        prompt: String
-    ): JSONObject? {
+    private suspend fun callTextBrainModel(apiKey: String, model: String, prompt: String): JSONObject? {
         return try {
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
-
             val body = JSONObject().apply {
                 put("contents", JSONArray().put(JSONObject().apply {
                     put("parts", JSONArray().apply {
-                        put(JSONObject().apply {
-                            put("text", prompt)
-                        })
+                        put(JSONObject().apply { put("text", prompt) })
                     })
                 }))
                 put("generationConfig", JSONObject().apply {
@@ -944,27 +1100,19 @@ STRICT RULES:
                     put("maxOutputTokens", 256)
                 })
             }
-
             val request = Request.Builder()
                 .url(url)
                 .post(body.toString().toRequestBody("application/json".toMediaType()))
                 .build()
-
             val response = httpClient.newCall(request).execute()
             val responseBody = response.body?.string() ?: ""
-
-            if (!response.isSuccessful) {
-                return null
-            }
-
+            if (!response.isSuccessful) return null
             val json = JSONObject(responseBody)
-            val candidates = json.optJSONArray("candidates")
-            if (candidates == null || candidates.length() == 0) return null
-
+            val candidates = json.optJSONArray("candidates") ?: return null
+            if (candidates.length() == 0) return null
             val content = candidates.getJSONObject(0).optJSONObject("content") ?: return null
             val parts = content.optJSONArray("parts") ?: return null
             if (parts.length() == 0) return null
-
             val text = parts.getJSONObject(0).optString("text", "")
             val jsonStart = text.indexOf("{")
             val jsonEnd = text.lastIndexOf("}")
@@ -981,7 +1129,12 @@ STRICT RULES:
     // ==================== Existing Tools ====================
 
     private fun openApp(appName: String): String {
-        val candidates: List<String> = when (appName.lowercase().trim()) {
+        val lower = appName.lowercase().trim()
+        if (lower == "aura" || lower == "aura assistant" || lower == "apni app") {
+            return openAuraApp()
+        }
+
+        val candidates: List<String> = when (lower) {
             "youtube" -> listOf("com.google.android.youtube")
             "whatsapp" -> listOf("com.whatsapp")
             "whatsapp_business" -> listOf("com.whatsapp.w4b")
@@ -1012,20 +1165,19 @@ STRICT RULES:
                     return "opened"
                 }
             }
-            if (appName.lowercase().trim() == "files") {
-                val docIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(
-                        Uri.parse("content://com.android.externalstorage.documents/root/primary"),
-                        "vnd.android.document/root"
-                    )
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                try {
-                    startActivity(docIntent)
-                    return "files_opened"
-                } catch (_: Exception) {}
-            }
             "app_not_found"
+        } catch (e: Exception) {
+            "error:${e.message}"
+        }
+    }
+
+    private fun openAuraApp(): String {
+        return try {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            }
+            startActivity(intent)
+            "aura_opened"
         } catch (e: Exception) {
             "error:${e.message}"
         }
@@ -1048,7 +1200,6 @@ STRICT RULES:
             val userManager = getSystemService(Context.USER_SERVICE) as UserManager
             val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
             val mainUser = android.os.Process.myUserHandle()
-
             for (profile in userManager.userProfiles) {
                 if (profile == mainUser) continue
                 val activities = launcherApps.getActivityList("com.whatsapp", profile)
@@ -1327,7 +1478,7 @@ STRICT RULES:
                 "Aura Assistant",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Aura JARVIS live voice session"
+                description = "Aura live voice session"
                 setShowBadge(false)
             }
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -1354,7 +1505,7 @@ STRICT RULES:
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Aura Assistant")
-            .setContentText("Aura JARVIS is active — tap Stop to end")
+            .setContentText("Aura is active — tap Stop to end")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
