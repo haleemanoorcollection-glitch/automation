@@ -17,6 +17,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -52,17 +53,6 @@ class MainActivity : AppCompatActivity() {
 
         requestPermissionsIfNeeded()
         requestNotificationPermissionIfNeeded()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        // Notify WebView about updated permission states
-        webView.post {
-            webView.evaluateJavascript(
-                "window.__auraPermissionStatus && window.__auraPermissionStatus();",
-                null
-            )
-        }
     }
 
     private fun requestPermissionsIfNeeded() {
@@ -108,20 +98,50 @@ class MainActivity : AppCompatActivity() {
 
     inner class AndroidBridge {
 
+        // ==================== 3-Key Management ====================
+
         @JavascriptInterface
-        fun save_api_key(key: String) {
+        fun save_key(keyType: String, value: String) {
             val prefs = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
-            prefs.edit().putString("api_key", key).apply()
+            val prefKey = when (keyType.lowercase()) {
+                "voice" -> "voice_api_key"
+                "brain" -> "brain_api_key"
+                "backup" -> "backup_api_key"
+                else -> "voice_api_key"
+            }
+            prefs.edit().putString(prefKey, value).apply()
         }
 
         @JavascriptInterface
-        fun load_api_key(): String {
+        fun load_all_keys(): String {
             val prefs = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
-            return prefs.getString("api_key", "") ?: ""
+            val json = JSONObject()
+            json.put("voice", prefs.getString("voice_api_key", "") ?: "")
+            json.put("brain", prefs.getString("brain_api_key", "") ?: "")
+            json.put("backup", prefs.getString("backup_api_key", "") ?: "")
+            return json.toString()
         }
+
+        @JavascriptInterface
+        fun get_key(keyType: String): String {
+            val prefs = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+            val prefKey = when (keyType.lowercase()) {
+                "voice" -> "voice_api_key"
+                "brain" -> "brain_api_key"
+                "backup" -> "backup_api_key"
+                else -> "voice_api_key"
+            }
+            return prefs.getString(prefKey, "") ?: ""
+        }
+
+        // ==================== Assistant Control ====================
 
         @JavascriptInterface
         fun start_assistant(apiKey: String): String {
+            // Save voice key first
+            getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+                .edit().putString("voice_api_key", apiKey).apply()
+
             val intent = Intent(this@MainActivity, VoiceAssistantService::class.java).apply {
                 action = VoiceAssistantService.ACTION_START
                 putExtra(VoiceAssistantService.EXTRA_API_KEY, apiKey)
@@ -148,7 +168,7 @@ class MainActivity : AppCompatActivity() {
             return VoiceAssistantService.isRunning
         }
 
-        // ==================== NEW: Permission Helpers ====================
+        // ==================== Permission Helpers ====================
 
         @JavascriptInterface
         fun has_overlay_permission(): Boolean {
