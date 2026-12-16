@@ -545,7 +545,7 @@ class VoiceAssistantService : Service() {
 
         declarations.put(JSONObject().apply {
             put("name", "execute_screen_task")
-            put("description", "Runs a multi-step vision-guided automation on the current screen. Example goals: 'Open WhatsApp, search Ahmad, open chat and type Main late aaunga', 'Play the first YouTube video'. Uses Set-of-Mark numbering and fallback vision models.")
+            put("description", "Runs a multi-step UI-tree-guided automation on the current screen using a fast text-only map of visible elements. Example goals: 'Open WhatsApp, search Ahmad, open chat and type Main late aaunga', 'Play the first YouTube video'.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -743,42 +743,43 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    // ==================== Vision-Action Loop (Set-of-Mark + 3-Key Fallback) ====================
+    // ==================== UI-Tree Vision-Action Loop (Zero Screenshot) ====================
 
     private fun executeScreenTask(goal: String): String {
         if (goal.isBlank()) return "empty_goal"
         if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
 
         serviceScope.launch {
-            runVisionActionLoop(goal)
+            runUiTreeLoop(goal)
         }
         return "vision_task_started"
     }
 
-    private suspend fun runVisionActionLoop(goal: String) {
-        val maxSteps = 12
+    private suspend fun runUiTreeLoop(goal: String) {
+        val maxSteps = 15
 
         for (step in 1..maxSteps) {
             if (!isRunning) break
 
-            val capture = AuraAccessibilityService.captureSetOfMarkScreenshot()
-            if (capture == null || capture.first == null) {
-                sendSpeakToGemini("Screen capture nahi ho saka")
+            val screenData = AuraAccessibilityService.getScreenTextMap()
+            if (screenData == null) {
+                sendSpeakToGemini("Screen text nahi mil saka")
                 break
             }
 
-            val base64Jpeg = capture.first!!
-            val coordMap = capture.second
+            val textMap = screenData.first
+            val nodeMap = screenData.second
 
-            val actionJson = queryVisionBrain(goal, base64Jpeg, coordMap, step)
+            val actionJson = queryBrainWithTextMap(goal, textMap, step)
             if (actionJson == null) {
-                sendSpeakToGemini("Vision model se jawab nahi mila")
+                sendSpeakToGemini("Brain model se jawab nahi mila")
                 break
             }
 
-            val action = actionJson.optString("action", "wait")
-            val clickId = actionJson.optInt("click_id", -1)
+            val action = actionJson.optString("action", "wait").lowercase()
+            val id = actionJson.optInt("id", -1)
             val text = actionJson.optString("text", "")
+            val pressEnter = actionJson.optBoolean("pressEnter", false)
             val speak = actionJson.optString("speak", "")
             val requiresConfirmation = actionJson.optBoolean("requires_confirmation", false)
             val done = actionJson.optBoolean("done", false)
@@ -792,47 +793,39 @@ class VoiceAssistantService : Service() {
                 break
             }
 
-            when (action.lowercase()) {
-                "tap" -> {
-                    if (clickId > 0 && coordMap.containsKey(clickId)) {
-                        val coords = coordMap[clickId]!!
-                        val screenW = resources.displayMetrics.widthPixels.toFloat()
-                        val screenH = resources.displayMetrics.heightPixels.toFloat()
-                        AuraAccessibilityService.tapAtRelative(
-                            coords.first / screenW,
-                            coords.second / screenH
-                        )
+            when (action) {
+                "click" -> {
+                    if (id > 0) {
+                        AuraAccessibilityService.executeClick(id)
                     }
                 }
                 "type" -> {
                     if (text.isNotBlank()) {
-                        AuraAccessibilityService.typeText(text, autoEnter = false)
+                        AuraAccessibilityService.executeType(id, text, pressEnter)
                     }
                 }
-                "scroll_down" -> AuraAccessibilityService.scrollScreen("down")
-                "scroll_up" -> AuraAccessibilityService.scrollScreen("up")
-                "back" -> AuraAccessibilityService.performGlobalAction(
-                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
-                )
-                "home" -> AuraAccessibilityService.performGlobalAction(
-                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
-                )
+                "scroll_down" -> AuraAccessibilityService.executeScroll("down")
+                "scroll_up" -> AuraAccessibilityService.executeScroll("up")
+                "back" -> AuraAccessibilityService.executeBack()
+                "home" -> AuraAccessibilityService.executeHome()
                 "wait" -> { /* do nothing */ }
             }
+
+            // Recycle node references to avoid leaks
+            nodeMap.values.forEach { try { it.recycle() } catch (_: Exception) {} }
 
             if (done) {
                 sendSpeakToGemini(speak.ifBlank { "Kaam mukammal ho gaya" })
                 break
             }
 
-            delay(800)
+            delay(700)
         }
     }
 
-    private suspend fun queryVisionBrain(
+    private suspend fun queryBrainWithTextMap(
         goal: String,
-        base64Jpeg: String,
-        coordMap: Map<Int, Pair<Float, Float>>,
+        textMap: String,
         step: Int
     ): JSONObject? {
         val prefs = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
@@ -848,28 +841,28 @@ class VoiceAssistantService : Service() {
         if (brainKey.isNotBlank()) keys.add(brainKey)
         if (backupKey.isNotBlank()) keys.add(backupKey)
 
-        val tagList = coordMap.keys.sorted().joinToString(", ") { "[$it]" }
         val prompt = """
-You are a phone automation agent. Goal: $goal
-
+You are a phone automation Brain agent controlling an Android device via UI tree text maps.
+Goal: $goal
 Step: $step
-The screenshot has numbered purple tags: $tagList
 
-Respond ONLY with a JSON object (no markdown, no extra text):
-{"action":"tap|type|scroll_down|scroll_up|back|home|wait","click_id":4,"text":"...","speak":"Short Urdu status","requires_confirmation":false,"done":false}
+Current Screen UI Tree Map:
+$textMap
 
-Rules:
-- Use click_id matching the number on the screenshot.
-- For typing, set action to "type" and put text in "text".
-- "speak" should be a short Pakistani Urdu status phrase.
-- Set requires_confirmation=true for Delete, Pay, Send Money.
-- Set done=true when the goal is complete.
-- If no click_id is needed, use -1.
+STRICT RULES:
+1. In WhatsApp (com.whatsapp / com.whatsapp.w4b), NEVER click a small left-side ImageView/DP icon (width < 250). Always click the wide chat row (width > 500) containing the contact/group name.
+2. When typing into a search bar (like WhatsApp Search or Chrome URL bar), set pressEnter: true.
+3. When typing a chat message into WhatsApp's bottom message box, set pressEnter: false and done: true—NEVER click the Send button unless the user explicitly asked to send it immediately.
+4. Respond STRICTLY in JSON (no markdown, no extra text):
+{"action":"click|type|scroll_down|scroll_up|back|home|wait","id":4,"text":"...","pressEnter":false,"speak":"Short Urdu update","requires_confirmation":false,"done":false}
+5. Use id from the UI tree map above. If no id is needed, use -1.
+6. Set requires_confirmation=true for Delete, Pay, Send Money actions.
+7. Set done=true when the goal is complete.
 """.trimIndent()
 
         for (key in keys) {
             for (model in models) {
-                val result = callVisionModel(key, model, prompt, base64Jpeg)
+                val result = callTextBrainModel(key, model, prompt)
                 if (result != null) {
                     return result
                 }
@@ -879,11 +872,10 @@ Rules:
         return null
     }
 
-    private suspend fun callVisionModel(
+    private suspend fun callTextBrainModel(
         apiKey: String,
         model: String,
-        prompt: String,
-        base64Jpeg: String
+        prompt: String
     ): JSONObject? {
         return try {
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
@@ -893,12 +885,6 @@ Rules:
                     put("parts", JSONArray().apply {
                         put(JSONObject().apply {
                             put("text", prompt)
-                        })
-                        put(JSONObject().apply {
-                            put("inline_data", JSONObject().apply {
-                                put("mime_type", "image/jpeg")
-                                put("data", base64Jpeg)
-                            })
                         })
                     })
                 }))
@@ -1164,15 +1150,11 @@ Rules:
         if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
         return when (action.lowercase().trim()) {
             "home", "close_app" -> {
-                val success = AuraAccessibilityService.performGlobalAction(
-                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
-                )
+                val success = AuraAccessibilityService.executeHome()
                 if (success) "home_pressed" else "home_failed"
             }
             "back" -> {
-                val success = AuraAccessibilityService.performGlobalAction(
-                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
-                )
+                val success = AuraAccessibilityService.executeBack()
                 if (success) "back_pressed" else "back_failed"
             }
             else -> "invalid_action"
@@ -1222,7 +1204,7 @@ Rules:
 
     private fun scrollScreen(direction: String): String {
         if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
-        val success = AuraAccessibilityService.scrollScreen(direction)
+        val success = AuraAccessibilityService.executeScroll(direction)
         return if (success) "scrolled_$direction" else "scroll_failed"
     }
 
