@@ -221,6 +221,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun reset_website_html() {
+            getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+                .edit().remove("saved_website_html").apply()
+        }
+
+        @JavascriptInterface
         fun downloadHtmlFile(html: String): String {
             return try {
                 val fileName = "aura_website_${System.currentTimeMillis()}.html"
