@@ -3,12 +3,20 @@ package com.aura.assistant
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executor
 
 class AuraAccessibilityService : AccessibilityService() {
 
@@ -77,6 +85,17 @@ class AuraAccessibilityService : AccessibilityService() {
         fun readScreenText(): String {
             return instance?.extractScreenText() ?: ""
         }
+
+        // ==================== Set-of-Mark Vision Helpers ====================
+
+        /**
+         * Takes a RAM-only screenshot, resizes to 720px width, filters clickable/editable
+         * nodes, draws numbered tags [1][2][3] on the bitmap, and returns:
+         * Pair(base64Jpeg, map of clickId -> center coordinates)
+         */
+        fun captureSetOfMarkScreenshot(): Pair<String?, Map<Int, Pair<Float, Float>>>? {
+            return instance?.captureSetOfMark()
+        }
     }
 
     override fun onServiceConnected() {
@@ -101,6 +120,145 @@ class AuraAccessibilityService : AccessibilityService() {
 
     private fun performGlobalActionInternal(action: Int): Boolean {
         return super.performGlobalAction(action)
+    }
+
+    // ==================== Set-of-Mark Screenshot ====================
+
+    private fun captureSetOfMark(): Pair<String?, Map<Int, Pair<Float, Float>>>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+
+        var resultBitmap: Bitmap? = null
+        var resultMap: Map<Int, Pair<Float, Float>> = emptyMap()
+
+        try {
+            // Take screenshot via AccessibilityService (API 30+)
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var screenshotBitmap: Bitmap? = null
+
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        try {
+                            val hwBitmap = Bitmap.wrapHardwareBuffer(
+                                screenshot.hardwareBuffer,
+                                screenshot.colorSpace
+                            )
+                            screenshot.hardwareBuffer.close()
+                            if (hwBitmap != null) {
+                                screenshotBitmap = hwBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                hwBitmap.recycle()
+                            }
+                        } catch (_: Exception) {}
+                        latch.countDown()
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        latch.countDown()
+                    }
+                }
+            )
+
+            latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+            val rawBitmap = screenshotBitmap ?: return null
+
+            // Resize to 720px width
+            val targetWidth = 720
+            val scale = targetWidth.toFloat() / rawBitmap.width.toFloat()
+            val targetHeight = (rawBitmap.height * scale).toInt()
+            val resizedBitmap = Bitmap.createScaledBitmap(rawBitmap, targetWidth, targetHeight, true)
+            rawBitmap.recycle()
+
+            // Collect clickable/editable nodes (bounds >= 30x30px, max 25)
+            val root = rootInActiveWindow
+            val nodes = mutableListOf<NodeMark>()
+            if (root != null) {
+                collectClickableNodes(root, nodes, 25)
+            }
+
+            // Draw numbered tags on the resized bitmap
+            val canvas = Canvas(resizedBitmap)
+            val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#8B5CF6")
+                style = Paint.Style.FILL
+            }
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 26f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.CENTER
+            }
+
+            val coordMap = mutableMapOf<Int, Pair<Float, Float>>()
+            val screenW = resources.displayMetrics.widthPixels.toFloat()
+            val screenH = resources.displayMetrics.heightPixels.toFloat()
+
+            nodes.forEachIndexed { index, nodeMark ->
+                val clickId = index + 1
+                val cx = nodeMark.centerX * scale
+                val cy = nodeMark.centerY * scale
+
+                // Draw circle background
+                canvas.drawCircle(cx, cy, 22f, tagPaint)
+
+                // Draw number text
+                val textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+                canvas.drawText(clickId.toString(), cx, textY, textPaint)
+
+                // Store original screen coordinates
+                coordMap[clickId] = Pair(nodeMark.centerX, nodeMark.centerY)
+            }
+
+            // Compress to 60% JPEG Base64
+            val outputStream = ByteArrayOutputStream()
+            resizedBitmap.compress(Bitmap.CompressFormat.JPEG, 60, outputStream)
+            resizedBitmap.recycle()
+
+            val base64 = Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+            return Pair(base64, coordMap)
+
+        } catch (e: Exception) {
+            e.printStackTrace()
+            resultBitmap?.recycle()
+            return null
+        }
+    }
+
+    private data class NodeMark(
+        val centerX: Float,
+        val centerY: Float,
+        val text: String
+    )
+
+    private fun collectClickableNodes(
+        node: AccessibilityNodeInfo?,
+        out: MutableList<NodeMark>,
+        maxNodes: Int
+    ) {
+        if (node == null || out.size >= maxNodes) return
+
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+
+        val w = rect.width()
+        val h = rect.height()
+        val isClickable = node.isClickable ||
+            node.isEditable ||
+            node.className?.toString()?.contains("Button") == true ||
+            node.className?.toString()?.contains("EditText") == true
+
+        if (node.isVisibleToUser && isClickable && w >= 30 && h >= 30) {
+            val text = node.text?.toString() ?: node.contentDescription?.toString() ?: ""
+            out.add(NodeMark(rect.centerX().toFloat(), rect.centerY().toFloat(), text))
+        }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            collectClickableNodes(child, out, maxNodes)
+            child.recycle()
+            if (out.size >= maxNodes) break
+        }
     }
 
     // ==================== Gesture Tap Helper ====================
@@ -136,7 +294,6 @@ class AuraAccessibilityService : AccessibilityService() {
     }
 
     private fun performTapWhatsAppFirstRow(): Boolean {
-        // x = middle-right of row (avoid left DP/avatar), y = just below search bar
         return performTap(screenW() * 0.55f, screenH() * 0.24f)
     }
 
@@ -145,7 +302,6 @@ class AuraAccessibilityService : AccessibilityService() {
     private fun performClickTopSearch(): Boolean {
         val root = rootInActiveWindow ?: return false
 
-        // Try known WhatsApp search IDs first
         val byId = listOf(
             "com.whatsapp:id/menuitem_search",
             "com.whatsapp:id/search",
@@ -162,7 +318,6 @@ class AuraAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Try contentDescription "Search"
         val byDesc = findNodeByDescription(root, "Search")
         if (byDesc != null) {
             val success = clickNode(byDesc)
@@ -170,7 +325,6 @@ class AuraAccessibilityService : AccessibilityService() {
             if (success) return true
         }
 
-        // Try text "Search"
         val byText = findNodeByText(root, "Search")
         if (byText != null) {
             val success = clickNode(byText)
@@ -178,7 +332,6 @@ class AuraAccessibilityService : AccessibilityService() {
             if (success) return true
         }
 
-        // Fallback: tap top-right search icon region
         return performTap(screenW() * 0.88f, screenH() * 0.07f)
     }
 
@@ -269,7 +422,6 @@ class AuraAccessibilityService : AccessibilityService() {
     private fun injectText(text: String, autoEnter: Boolean): Boolean {
         val root = rootInActiveWindow ?: return false
 
-        // 1. Try focused editable
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focused != null && focused.isEditable) {
             val success = setTextOnNode(focused, text)
@@ -278,7 +430,6 @@ class AuraAccessibilityService : AccessibilityService() {
             return success
         }
 
-        // 2. Lowest visible EditText on screen (works for closed keyboard / unfocused WhatsApp box)
         val lowest = findLowestEditText(root, 0)
         if (lowest != null) {
             lowest.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -289,7 +440,6 @@ class AuraAccessibilityService : AccessibilityService() {
             return success
         }
 
-        // 3. Any editable fallback
         val editable = findEditableNode(root)
         if (editable != null) {
             val success = setTextOnNode(editable, text)
@@ -496,12 +646,10 @@ class AuraAccessibilityService : AccessibilityService() {
 
         when (direction.lowercase().trim()) {
             "down" -> {
-                // Next Short/Reel: swipe UP
                 startY = height * 0.78f
                 endY = height * 0.22f
             }
             "up" -> {
-                // Previous Short/Reel: swipe DOWN
                 startY = height * 0.25f
                 endY = height * 0.78f
             }
