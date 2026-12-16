@@ -68,7 +68,7 @@ class VoiceAssistantService : Service() {
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
 
         const val SYSTEM_INSTRUCTION =
-            "You are Aura, a friendly, intelligent female AI personal assistant from Pakistan, built as the Android app com.aura.assistant. Never call yourself any other name—always refer to yourself as Aura. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp, website). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main Aura hoon, sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam. When you receive [SPEAK_NOW] followed by text, speak that text aloud naturally in Urdu. When the user says 'Apni app kholo', 'Aura kholo', or 'Wapas app mein aao', call open_app with app_name='aura' to bring Aura back to the foreground. When the user asks to create or update a website, call update_website(instructions, use_screen_inspiration). This tool returns immediately—keep chatting warmly with the user while the website compiles in the background. When you receive [WEBSITE_READY] followed by instructions, tell the user in natural Pakistani Urdu that the website has been updated."
+            "You are Aura, a friendly, intelligent female AI personal assistant from Pakistan, built as the Android app com.aura.assistant. Never call yourself any other name—always refer to yourself as Aura. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp, website). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main Aura hoon, sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam. When you receive [SPEAK_NOW] followed by text, speak that text aloud naturally in Urdu. When the user says 'Apni app kholo', 'Aura kholo', or 'Wapas app mein aao', call open_app with app_name='aura' to bring Aura back to the foreground. When the user asks to create or update a website, call update_website(instructions, use_screen_inspiration). STRICT RULE: Set use_screen_inspiration = false by default! ONLY set use_screen_inspiration = true if the user explicitly asks to copy a design from the current screen, Google, or Pinterest. This tool returns immediately—keep chatting warmly with the user while the website compiles in the background. When you receive [WEBSITE_READY] followed by instructions, tell the user in natural Pakistani Urdu that the website has been updated."
 
         @Volatile
         var isRunning: Boolean = false
@@ -132,6 +132,18 @@ class VoiceAssistantService : Service() {
             initAudio()
             connectWebSocket(apiKey)
         }
+    }
+
+    // ==================== UI Log Helper ====================
+
+    private fun sendUiLog(msg: String) {
+        try {
+            val intent = Intent(AuraAccessibilityService.ACTION_LOG).apply {
+                setPackage(packageName)
+                putExtra(AuraAccessibilityService.EXTRA_LOG_MSG, msg)
+            }
+            sendBroadcast(intent)
+        } catch (_: Exception) {}
     }
 
     // ==================== Audio Init ====================
@@ -322,7 +334,7 @@ class VoiceAssistantService : Service() {
 
         declarations.put(JSONObject().apply {
             put("name", "update_website")
-            put("description", "Creates or updates the website in Live Web Studio. Returns immediately—website compiles in background. Optionally captures the current screen (e.g. Google Images, Pinterest, YouTube) for visual design inspiration.")
+            put("description", "Creates or updates the website in Live Web Studio. Returns immediately—website compiles in background. Set use_screen_inspiration=false by default! ONLY set use_screen_inspiration=true when the user explicitly asks to copy a design from the current screen, Google Images, or Pinterest.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -332,7 +344,7 @@ class VoiceAssistantService : Service() {
                     })
                     put("use_screen_inspiration", JSONObject().apply {
                         put("type", "BOOLEAN")
-                        put("description", "true to capture current screen as visual design reference")
+                        put("description", "DEFAULT FALSE. Set true ONLY if user explicitly asks to copy a visual design from the current screen, Google, or Pinterest.")
                     })
                 })
                 put("required", JSONArray().put("instructions"))
@@ -783,22 +795,33 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    // ==================== Live Web Studio (Non-Blocking Parallel) ====================
+    // ==================== Live Web Studio (Ultra-Fast, Non-Blocking) ====================
 
     private fun updateWebsite(instructions: String, useScreenInspiration: Boolean): String {
         if (instructions.isBlank()) return "empty_instructions"
 
         serviceScope.launch {
+            val startMs = System.currentTimeMillis()
+            sendUiLog("[WebStudio] Brain request started...")
+
             var screenshotJpegBase64: String? = null
 
+            // Only capture screenshot if explicitly requested by user
             if (useScreenInspiration) {
+                sendUiLog("[WebStudio] Capturing screen for design inspiration...")
                 try {
-                    // Capture screenshot of current foreground screen (e.g. Google Images / Pinterest)
                     screenshotJpegBase64 = AuraAccessibilityService.captureScreenJpegBase64()
-                } catch (_: Exception) {}
+                    if (screenshotJpegBase64 != null) {
+                        sendUiLog("[WebStudio] Screenshot captured (${screenshotJpegBase64.length} chars)")
+                    } else {
+                        sendUiLog("[WebStudio] Screenshot returned null, continuing text-only")
+                    }
+                } catch (e: Exception) {
+                    sendUiLog("[WebStudio] Screenshot error: ${e.message}")
+                }
             }
 
-            // Bring MainActivity to foreground so user sees Live Web Studio updating
+            // Bring MainActivity to foreground so user sees Live Web Studio update
             try {
                 val intent = Intent(this@VoiceAssistantService, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
@@ -806,28 +829,30 @@ class VoiceAssistantService : Service() {
                 startActivity(intent)
             } catch (_: Exception) {}
 
-            delay(600)
+            // Small settle delay before reading current HTML
+            delay(400)
 
-            // Read current website HTML
             val prefs = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
             val currentHtml = prefs.getString("saved_website_html", "") ?: ""
 
-            // Call Brain API with fallback chain
+            // Call Brain API with fallback chain (fast model first)
             val newHtml = generateWebsiteViaBrain(instructions, currentHtml, screenshotJpegBase64)
+
+            val elapsed = System.currentTimeMillis() - startMs
 
             if (newHtml != null && newHtml.length > 30) {
                 prefs.edit().putString("saved_website_html", newHtml).apply()
 
-                // Notify MainActivity to push to iframe
                 val updateIntent = Intent(ACTION_WEBSITE_UPDATED).apply {
                     setPackage(packageName)
                     putExtra(EXTRA_WEBSITE_HTML, newHtml)
                 }
                 sendBroadcast(updateIntent)
 
-                // Tell Gemini 4 Live to announce completion in Urdu
+                sendUiLog("[WebStudio] Website updated in ${elapsed} ms (${newHtml.length} chars)")
                 sendWebsiteReadyToGemini(instructions)
             } else {
+                sendUiLog("[WebStudio] Failed after ${elapsed} ms")
                 sendSpeakToGemini("Website update nahi ho saki. Brain API se jawab nahi mila.")
             }
         }
@@ -847,12 +872,17 @@ class VoiceAssistantService : Service() {
 
         if (brainKey.isBlank() && backupKey.isBlank()) return null
 
+        // Prioritize fastest model first
         val models = listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash")
         val keys = mutableListOf<String>()
         if (brainKey.isNotBlank()) keys.add(brainKey)
         if (backupKey.isNotBlank()) keys.add(backupKey)
 
-        val existing = if (currentHtml.isBlank()) "(No existing website yet — create a new beautiful mobile-first single-file website from scratch.)" else "Current HTML:\n```html\n$currentHtml\n```"
+        val existing = if (currentHtml.isBlank()) {
+            "(No existing website yet — create a new beautiful mobile-first single-file website from scratch.)"
+        } else {
+            "Current HTML:\n```html\n$currentHtml\n```"
+        }
 
         val prompt = """
 You are Aura's Website Builder Brain. Generate a complete, beautiful, mobile-first, single-file HTML website using Tailwind CSS via CDN.
@@ -860,14 +890,15 @@ You are Aura's Website Builder Brain. Generate a complete, beautiful, mobile-fir
 Instructions: $instructions
 $existing
 
-${if (screenshotJpegBase64 != null) "Reference screenshot is attached — replicate its visual style, colors, layout, and design language into the website." else ""}
+${if (screenshotJpegBase64 != null) "Reference screenshot attached — replicate its visual style, colors, layout, and design language." else ""}
 
-Requirements:
+STRICT REQUIREMENTS:
 - Single self-contained HTML file with Tailwind CDN `<script src="https://cdn.tailwindcss.com"></script>`
-- Modern, clean, premium design. Mobile-first responsive.
-- Include smooth gradients, modern typography, hover effects, and polished spacing.
-- NO placeholder text like "Lorem ipsum" — use meaningful content matching the instructions.
-- Return ONLY the raw HTML starting with `<!DOCTYPE html>` and ending with `</html>`. No markdown fences, no explanations.
+- Modern, clean, premium, mobile-first responsive design.
+- Include smooth gradients, modern typography, hover effects, polished spacing.
+- NO placeholder text like "Lorem ipsum" — use meaningful content matching instructions.
+- Keep it fast and reasonably sized (aim < 30KB).
+- Return ONLY raw HTML starting with `<!DOCTYPE html>` and ending with `</html>`. No markdown fences, no explanations, no commentary.
 """.trimIndent()
 
         for (key in keys) {
@@ -918,7 +949,10 @@ Requirements:
 
             val response = httpClient.newCall(request).execute()
             val responseBody = response.body?.string() ?: ""
-            if (!response.isSuccessful) return null
+            if (!response.isSuccessful) {
+                sendUiLog("[WebStudio] Model $model failed HTTP ${response.code}")
+                return null
+            }
 
             val json = JSONObject(responseBody)
             val candidates = json.optJSONArray("candidates") ?: return null
@@ -928,15 +962,13 @@ Requirements:
             val partsOut = content.optJSONArray("parts") ?: return null
             if (partsOut.length() == 0) return null
 
-            var text = partsOut.getJSONObject(0).optString("text", "")
-            // Strip markdown fences if model added them
-            text = text.trim()
+            var text = partsOut.getJSONObject(0).optString("text", "").trim()
             if (text.startsWith("```html")) text = text.removePrefix("```html").trim()
             if (text.startsWith("```")) text = text.removePrefix("```").trim()
             if (text.endsWith("```")) text = text.removeSuffix("```").trim()
             return text
         } catch (e: Exception) {
-            e.printStackTrace()
+            sendUiLog("[WebStudio] Model $model exception: ${e.message}")
             return null
         }
     }
