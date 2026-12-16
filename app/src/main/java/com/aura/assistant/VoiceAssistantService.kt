@@ -61,6 +61,13 @@ class VoiceAssistantService : Service() {
         const val MODEL = "models/gemini-4-live"
         const val VOICE_NAME = "Leda"
 
+        // Active Brain model fallback chain (December 2026)
+        val BRAIN_MODELS = listOf(
+            "gemini-3.5-flash-lite",
+            "gemini-4-hydrogen",
+            "gemini-3.8-flash"
+        )
+
         const val INPUT_SAMPLE_RATE = 16000
         const val OUTPUT_SAMPLE_RATE = 24000
         const val CHANNEL_CONFIG_IN = AudioFormat.CHANNEL_IN_MONO
@@ -806,7 +813,6 @@ class VoiceAssistantService : Service() {
 
             var screenshotJpegBase64: String? = null
 
-            // Only capture screenshot if explicitly requested by user
             if (useScreenInspiration) {
                 sendUiLog("[WebStudio] Capturing screen for design inspiration...")
                 try {
@@ -821,7 +827,6 @@ class VoiceAssistantService : Service() {
                 }
             }
 
-            // Bring MainActivity to foreground so user sees Live Web Studio update
             try {
                 val intent = Intent(this@VoiceAssistantService, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
@@ -829,13 +834,11 @@ class VoiceAssistantService : Service() {
                 startActivity(intent)
             } catch (_: Exception) {}
 
-            // Small settle delay before reading current HTML
             delay(400)
 
             val prefs = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
             val currentHtml = prefs.getString("saved_website_html", "") ?: ""
 
-            // Call Brain API with fallback chain (fast model first)
             val newHtml = generateWebsiteViaBrain(instructions, currentHtml, screenshotJpegBase64)
 
             val elapsed = System.currentTimeMillis() - startMs
@@ -857,7 +860,6 @@ class VoiceAssistantService : Service() {
             }
         }
 
-        // Return immediately so Gemini Live never blocks
         return "Started working on the website update; keep chatting warmly with the user while it compiles in the background."
     }
 
@@ -872,8 +874,8 @@ class VoiceAssistantService : Service() {
 
         if (brainKey.isBlank() && backupKey.isBlank()) return null
 
-        // Prioritize fastest model first
-        val models = listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash")
+        // Active Brain model fallback chain
+        val models = BRAIN_MODELS
         val keys = mutableListOf<String>()
         if (brainKey.isNotBlank()) keys.add(brainKey)
         if (backupKey.isNotBlank()) keys.add(backupKey)
@@ -1089,7 +1091,7 @@ STRICT REQUIREMENTS:
         val backupKey = prefs.getString("backup_api_key", "") ?: ""
         if (brainKey.isBlank() && backupKey.isBlank()) return null
 
-        val models = listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash")
+        val models = BRAIN_MODELS
         val keys = mutableListOf<String>()
         if (brainKey.isNotBlank()) keys.add(brainKey)
         if (backupKey.isNotBlank()) keys.add(backupKey)
