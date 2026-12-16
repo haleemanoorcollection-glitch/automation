@@ -3,6 +3,9 @@ package com.aura.assistant
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
@@ -50,7 +53,21 @@ class AuraAccessibilityService : AccessibilityService() {
             ) ?: false
         }
 
-        // Legacy helpers kept for VoiceAssistantService compatibility
+        // ==================== WhatsApp Bulletproof Helpers ====================
+
+        fun pasteIntoTopSearchField(text: String): Boolean {
+            return instance?.pasteToTopEditText(text) ?: false
+        }
+
+        fun tapFirstChatBelowChatsHeading(): Boolean {
+            return instance?.tapChatBelowHeading() ?: false
+        }
+
+        fun pasteIntoBottomMessageBox(text: String): Boolean {
+            return instance?.pasteToBottomEditText(text) ?: false
+        }
+
+        // Legacy helpers
         fun tapAtRelative(rx: Float, ry: Float): Boolean {
             return instance?.performTapRelative(rx, ry) ?: false
         }
@@ -112,6 +129,114 @@ class AuraAccessibilityService : AccessibilityService() {
         return super.performGlobalAction(action)
     }
 
+    // ==================== Clipboard Helper ====================
+
+    private fun setClipboard(text: String) {
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newPlainText("aura_text", text)
+            cm.setPrimaryClip(clip)
+        } catch (_: Exception) {}
+    }
+
+    // ==================== WhatsApp Step 2: Paste Search ====================
+
+    private fun pasteToTopEditText(text: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val maxTop = (screenH() * 0.25f).toInt()
+        val node = findTopEditText(root, maxTop) ?: return false
+
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+
+        // Try clipboard paste first
+        setClipboard(text)
+        val pasteArgs = Bundle().apply {
+            putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                text
+            )
+        }
+        // Primary: ACTION_PASTE (triggers WhatsApp search listener naturally)
+        val pasted = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        if (!pasted) {
+            // Fallback: ACTION_SET_TEXT
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, pasteArgs)
+        }
+
+        node.recycle()
+        return true
+    }
+
+    // ==================== WhatsApp Step 3: Chats Heading Anchor ====================
+
+    private fun tapChatBelowHeading(): Boolean {
+        val root = rootInActiveWindow ?: return false
+
+        // Priority 1: "Chats" / "CHATS"
+        var heading = findHeadingNode(root, "chats")
+        // Priority 2: Fallback "People" / "Contacts"
+        if (heading == null) heading = findHeadingNode(root, "people")
+        if (heading == null) heading = findHeadingNode(root, "contacts")
+
+        if (heading != null) {
+            val rect = Rect()
+            heading.getBoundsInScreen(rect)
+            val tapX = screenW() * 0.55f
+            val tapY = rect.bottom + 90f
+            heading.recycle()
+            return performTap(tapX, tapY)
+        }
+
+        // Final fallback: fixed y at 24%
+        return performTap(screenW() * 0.55f, screenH() * 0.24f)
+    }
+
+    private fun findHeadingNode(node: AccessibilityNodeInfo?, target: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+
+        val nodeText = node.text?.toString() ?: ""
+        if (nodeText.trim().equals(target, ignoreCase = true) && node.isVisibleToUser) {
+            return node
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findHeadingNode(child, target)
+            if (found != null) {
+                child.recycle()
+                return found
+            }
+            child.recycle()
+        }
+        return null
+    }
+
+    // ==================== WhatsApp Step 4: Paste Bottom Message ====================
+
+    private fun pasteToBottomEditText(text: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val minTop = (screenH() * 0.5f).toInt()
+        val node = findLowestEditText(root, minTop) ?: return false
+
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+
+        setClipboard(text)
+        val pasted = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        if (!pasted) {
+            val args = Bundle().apply {
+                putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    text
+                )
+            }
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        }
+
+        node.recycle()
+        return true
+    }
+
     // ==================== Screen Text Map ====================
 
     private fun buildScreenTextMap(): Pair<String, Map<Int, AccessibilityNodeInfo>>? {
@@ -119,7 +244,6 @@ class AuraAccessibilityService : AccessibilityService() {
         val map = linkedMapOf<Int, AccessibilityNodeInfo>()
         val sb = StringBuilder()
 
-        // Determine active package
         val activePackage = root.packageName?.toString() ?: "unknown"
         sb.append("ActiveApp: ").append(activePackage).append("\n")
 
@@ -205,18 +329,15 @@ class AuraAccessibilityService : AccessibilityService() {
 
         var actionSuccess = false
 
-        // Step 1: Try ACTION_CLICK on the node or nearest clickable ancestor (max 3 levels)
         val clickable = findClickableAncestor(node, 3)
         if (clickable != null) {
             actionSuccess = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
 
-        // Step 2: ALWAYS also dispatch a real finger tap at exact coordinates
-        // This fixes Chrome links, Calendar dates, and custom views where ACTION_CLICK is ignored
         performTap(cx, cy)
 
         node.recycle()
-        return actionSuccess || true // tap was dispatched
+        return actionSuccess || true
     }
 
     private fun findClickableAncestor(node: AccessibilityNodeInfo, maxDepth: Int): AccessibilityNodeInfo? {
@@ -240,20 +361,17 @@ class AuraAccessibilityService : AccessibilityService() {
 
         var target: AccessibilityNodeInfo? = null
 
-        // Try specified ID first
         val node = map[id]
         if (node != null && (node.isEditable || node.className?.toString() == "android.widget.EditText")) {
             target = node
         }
 
-        // Fallback: find bottom-most visible EditText
         if (target == null) {
             target = findLowestEditText(rootInActiveWindow, 0)
         }
 
         if (target == null) return false
 
-        // Focus and click to open keyboard / activate field
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
 
@@ -356,10 +474,10 @@ class AuraAccessibilityService : AccessibilityService() {
     }
 
     private fun performTapWhatsAppFirstRow(): Boolean {
-        return performTap(screenW() * 0.55f, screenH() * 0.24f)
+        return tapChatBelowHeading()
     }
 
-    // ==================== Legacy Helpers (kept intact) ====================
+    // ==================== Legacy Helpers ====================
 
     private fun performClickTopSearch(): Boolean {
         val root = rootInActiveWindow ?: return false
