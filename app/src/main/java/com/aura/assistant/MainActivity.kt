@@ -3,6 +3,7 @@ package com.aura.assistant
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -10,6 +11,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -25,6 +28,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var logReceiver: BroadcastReceiver? = null
+    private var websiteUpdateReceiver: BroadcastReceiver? = null
 
     private val REQUIRED_PERMISSIONS = arrayOf(
         Manifest.permission.RECORD_AUDIO,
@@ -55,6 +59,7 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("file:///android_asset/index.html")
 
         registerLogReceiver()
+        registerWebsiteUpdateReceiver()
         requestPermissionsIfNeeded()
         requestNotificationPermissionIfNeeded()
     }
@@ -77,6 +82,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun registerWebsiteUpdateReceiver() {
+        websiteUpdateReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == VoiceAssistantService.ACTION_WEBSITE_UPDATED) {
+                    val html = intent.getStringExtra(VoiceAssistantService.EXTRA_WEBSITE_HTML) ?: ""
+                    if (html.isNotBlank()) {
+                        pushWebsiteToUi(html)
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter(VoiceAssistantService.ACTION_WEBSITE_UPDATED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(websiteUpdateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(websiteUpdateReceiver, filter)
+        }
+    }
+
     private fun pushLogToUi(msg: String) {
         val escaped = msg
             .replace("\\", "\\\\")
@@ -90,11 +115,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun pushWebsiteToUi(html: String) {
+        val jsonEncoded = JSONObject.quote(html)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.__auraPushWebsite && window.__auraPushWebsite($jsonEncoded);",
+                null
+            )
+        }
+    }
+
     override fun onDestroy() {
-        try {
-            logReceiver?.let { unregisterReceiver(it) }
-        } catch (_: Exception) {}
+        try { logReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
+        try { websiteUpdateReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         logReceiver = null
+        websiteUpdateReceiver = null
         super.onDestroy()
     }
 
@@ -177,6 +212,42 @@ class MainActivity : AppCompatActivity() {
             return prefs.getString(prefKey, "") ?: ""
         }
 
+        // ==================== Website Storage ====================
+
+        @JavascriptInterface
+        fun load_website_html(): String {
+            val prefs = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+            return prefs.getString("saved_website_html", "") ?: ""
+        }
+
+        @JavascriptInterface
+        fun downloadHtmlFile(html: String): String {
+            return try {
+                val fileName = "aura_website_${System.currentTimeMillis()}.html"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "text/html")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    uri?.let {
+                        contentResolver.openOutputStream(it)?.use { out ->
+                            out.write(html.toByteArray())
+                        }
+                        "downloaded:$fileName"
+                    } ?: "failed"
+                } else {
+                    val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    val file = java.io.File(downloadsDir, fileName)
+                    file.writeText(html)
+                    "downloaded:${file.absolutePath}"
+                }
+            } catch (e: Exception) {
+                "error:${e.message}"
+            }
+        }
+
         // ==================== Assistant Control ====================
 
         @JavascriptInterface
@@ -218,15 +289,8 @@ class MainActivity : AppCompatActivity() {
                 pushLogToUi("[TestTap] Accessibility service not running")
                 return "accessibility_not_enabled"
             }
-            // Delay 1 second so user can switch to target app if desired
             webView.postDelayed({
                 try {
-                    // Trigger via service instance
-                    val serviceIntent = Intent(AuraAccessibilityService.ACTION_LOG).apply {
-                        setPackage(packageName)
-                        putExtra(AuraAccessibilityService.EXTRA_LOG_MSG, "[TestTap] Triggering center tap")
-                    }
-                    sendBroadcast(serviceIntent)
                     AuraAccessibilityService.testTapCompat()
                 } catch (e: Exception) {
                     pushLogToUi("[TestTap] Error: ${e.message}")
