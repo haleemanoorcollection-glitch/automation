@@ -27,6 +27,10 @@ class AuraAccessibilityService : AccessibilityService() {
 
         fun isRunning(): Boolean = instance != null
 
+        fun testTapCompat() {
+            instance?.testTap()
+        }
+
         fun performGlobalAction(action: Int): Boolean {
             return instance?.performGlobalActionInternal(action) ?: false
         }
@@ -122,7 +126,7 @@ class AuraAccessibilityService : AccessibilityService() {
                 AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         ) ?: 0
         serviceInfo = info
-        uiLog("Accessibility Service Connected (gestures=${info?.capabilities ?: 0})")
+        uiLog("Accessibility Service Connected")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -479,7 +483,6 @@ class AuraAccessibilityService : AccessibilityService() {
             .addStroke(stroke)
             .build()
 
-        // Must dispatch on Main Looper thread
         mainHandler.post {
             try {
                 val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
