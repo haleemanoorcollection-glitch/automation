@@ -61,7 +61,7 @@ class VoiceAssistantService : Service() {
         const val MODEL = "models/gemini-4-live"
         const val VOICE_NAME = "Leda"
 
-        // Active Brain model fallback chain (December 2026)
+        // Active Brain model fallback chain
         val BRAIN_MODELS = listOf(
             "gemini-3.5-flash-lite",
             "gemini-4-hydrogen",
@@ -75,7 +75,7 @@ class VoiceAssistantService : Service() {
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
 
         const val SYSTEM_INSTRUCTION =
-            "You are Aura, a friendly, intelligent female AI personal assistant from Pakistan, built as the Android app com.aura.assistant. Never call yourself any other name—always refer to yourself as Aura. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp, website). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main Aura hoon, sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam. When you receive [SPEAK_NOW] followed by text, speak that text aloud naturally in Urdu. When the user says 'Apni app kholo', 'Aura kholo', or 'Wapas app mein aao', call open_app with app_name='aura' to bring Aura back to the foreground. When the user asks to create or update a website, call update_website(instructions, use_screen_inspiration). STRICT RULE: Set use_screen_inspiration = false by default! ONLY set use_screen_inspiration = true if the user explicitly asks to copy a design from the current screen, Google, or Pinterest. This tool returns immediately—keep chatting warmly with the user while the website compiles in the background. When you receive [WEBSITE_READY] followed by instructions, tell the user in natural Pakistani Urdu that the website has been updated."
+            "You are Aura, a friendly, intelligent female AI personal assistant from Pakistan, built as the Android app com.aura.assistant. Never call yourself any other name—always refer to yourself as Aura. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp, website). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main Aura hoon, sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam. When you receive [SPEAK_NOW] followed by text, speak that text aloud naturally in Urdu. When the user says 'Apni app kholo', 'Aura kholo', or 'Wapas app mein aao', call open_app with app_name='aura' to bring Aura back to the foreground. When the user asks to create or update a website, call update_website(instructions, use_screen_inspiration). STRICT RULE: Set use_screen_inspiration = false by default! ONLY set use_screen_inspiration = true if the user explicitly asks to copy a design from the current screen, Google, or Pinterest. This tool returns immediately—keep chatting warmly with the user while the website compiles in the background. When you receive [WEBSITE_DONE] followed by instructions, reply with ONE short crisp sentence in natural Pakistani Urdu confirming the website has been updated."
 
         @Volatile
         var isRunning: Boolean = false
@@ -97,10 +97,11 @@ class VoiceAssistantService : Service() {
     private lateinit var cameraManager: CameraManager
     private lateinit var audioManager: AudioManager
 
+    // Fast 15s timeouts so 503/stall switches models immediately
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(45, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
         .build()
 
     override fun onCreate() {
@@ -673,13 +674,13 @@ class VoiceAssistantService : Service() {
         sendSocketMessage(msg.toString())
     }
 
-    private fun sendWebsiteReadyToGemini(instructions: String) {
+    private fun sendWebsiteDoneToGemini() {
         val msg = JSONObject().apply {
             put("clientContent", JSONObject().apply {
                 put("turns", JSONArray().put(JSONObject().apply {
                     put("role", "user")
                     put("parts", JSONArray().put(JSONObject().apply {
-                        put("text", "[WEBSITE_READY] Website is updated with: $instructions. Announce completion to the user in natural Pakistani Urdu.")
+                        put("text", "[WEBSITE_DONE] Briefly confirm in 1 short sentence in natural Pakistani Urdu that the website has been updated.")
                     }))
                 }))
                 put("turnComplete", true)
@@ -802,7 +803,7 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    // ==================== Live Web Studio (Ultra-Fast, Non-Blocking) ====================
+    // ==================== Live Web Studio (Pro Polish) ====================
 
     private fun updateWebsite(instructions: String, useScreenInspiration: Boolean): String {
         if (instructions.isBlank()) return "empty_instructions"
@@ -813,20 +814,30 @@ class VoiceAssistantService : Service() {
 
             var screenshotJpegBase64: String? = null
 
+            // Check whether user is already inside Aura app before taking screenshot.
+            // Android returns null for own window; skip capture when already in Aura.
+            val activePackage = AuraAccessibilityService.getActivePackageName()
+            val isInsideAura = (activePackage == "com.aura.assistant") || (activePackage == null)
+
             if (useScreenInspiration) {
-                sendUiLog("[WebStudio] Capturing screen for design inspiration...")
-                try {
-                    screenshotJpegBase64 = AuraAccessibilityService.captureScreenJpegBase64()
-                    if (screenshotJpegBase64 != null) {
-                        sendUiLog("[WebStudio] Screenshot captured (${screenshotJpegBase64.length} chars)")
-                    } else {
-                        sendUiLog("[WebStudio] Screenshot returned null, continuing text-only")
+                if (isInsideAura) {
+                    sendUiLog("[WebStudio] Inside Aura app — skipping screenshot, using currentHtml")
+                } else {
+                    sendUiLog("[WebStudio] Capturing screen from $activePackage ...")
+                    try {
+                        screenshotJpegBase64 = AuraAccessibilityService.captureScreenJpegBase64()
+                        if (screenshotJpegBase64 != null) {
+                            sendUiLog("[WebStudio] Screenshot captured (${screenshotJpegBase64.length} chars)")
+                        } else {
+                            sendUiLog("[WebStudio] Screenshot returned null, continuing text-only")
+                        }
+                    } catch (e: Exception) {
+                        sendUiLog("[WebStudio] Screenshot error: ${e.message}")
                     }
-                } catch (e: Exception) {
-                    sendUiLog("[WebStudio] Screenshot error: ${e.message}")
                 }
             }
 
+            // Bring MainActivity to foreground so user sees Live Web Studio update
             try {
                 val intent = Intent(this@VoiceAssistantService, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
@@ -853,7 +864,7 @@ class VoiceAssistantService : Service() {
                 sendBroadcast(updateIntent)
 
                 sendUiLog("[WebStudio] Website updated in ${elapsed} ms (${newHtml.length} chars)")
-                sendWebsiteReadyToGemini(instructions)
+                sendWebsiteDoneToGemini()
             } else {
                 sendUiLog("[WebStudio] Failed after ${elapsed} ms")
                 sendSpeakToGemini("Website update nahi ho saki. Brain API se jawab nahi mila.")
@@ -874,33 +885,44 @@ class VoiceAssistantService : Service() {
 
         if (brainKey.isBlank() && backupKey.isBlank()) return null
 
-        // Active Brain model fallback chain
         val models = BRAIN_MODELS
         val keys = mutableListOf<String>()
         if (brainKey.isNotBlank()) keys.add(brainKey)
         if (backupKey.isNotBlank()) keys.add(backupKey)
 
-        val existing = if (currentHtml.isBlank()) {
-            "(No existing website yet — create a new beautiful mobile-first single-file website from scratch.)"
+        val isSurgicalEdit = currentHtml.isNotBlank()
+
+        val existingSection = if (!isSurgicalEdit) {
+            "MODE: CREATE NEW WEBSITE.\n(No existing website yet — create a new beautiful, luxury, agency-level mobile-first single-file website from scratch.)"
         } else {
-            "Current HTML:\n```html\n$currentHtml\n```"
+            "MODE: SURGICAL EDIT MODE.\n" +
+                "SURGICAL EDIT MODE: Preserve 100% of the existing layout, color palette, sections, and content. " +
+                "Apply ONLY the user's exact requested modification and return the complete updated HTML.\n" +
+                "Current HTML:\n```html\n$currentHtml\n```"
         }
 
         val prompt = """
-You are Aura's Website Builder Brain. Generate a complete, beautiful, mobile-first, single-file HTML website using Tailwind CSS via CDN.
+You are Aura's Website Builder Brain. Generate a complete, award-winning, ultra-modern, luxury agency-level, mobile-first, single-file HTML website using Tailwind CSS via CDN.
 
 Instructions: $instructions
-$existing
 
-${if (screenshotJpegBase64 != null) "Reference screenshot attached — replicate its visual style, colors, layout, and design language." else ""}
+$existingSection
 
-STRICT REQUIREMENTS:
-- Single self-contained HTML file with Tailwind CDN `<script src="https://cdn.tailwindcss.com"></script>`
-- Modern, clean, premium, mobile-first responsive design.
-- Include smooth gradients, modern typography, hover effects, polished spacing.
-- NO placeholder text like "Lorem ipsum" — use meaningful content matching instructions.
-- Keep it fast and reasonably sized (aim < 30KB).
-- Return ONLY raw HTML starting with `<!DOCTYPE html>` and ending with `</html>`. No markdown fences, no explanations, no commentary.
+${if (screenshotJpegBase64 != null) "Reference screenshot attached — replicate its visual style, colors, layout, and design language with refined luxury polish." else ""}
+
+DESIGN QUALITY BAR:
+- Even a simple prompt like "blue background with white text Ahmad" must produce an award-winning, ultra-modern, luxury agency-level design.
+- Use refined typography hierarchy (Tailwind text sizes, tracking-tight, font-semibold/bold, balanced line-height).
+- Subtle glassmorphism cards, refined gradients, generous whitespace, balanced spacing, smooth micro-transitions (hover/active).
+- Modern color palette with tasteful accent gradients and soft shadows.
+- Mobile-first responsive grid/flex layout.
+
+STRICT RULES:
+1. NO EMOJIS ANYWHERE. Never output any emoji characters (like sparkle, rocket, phone, star, fire, check, etc.) in HTML text, headings, buttons, or comments. Use clean inline SVG icons only where icons are needed.
+2. Single self-contained HTML file with Tailwind CDN `<script src="https://cdn.tailwindcss.com"></script>`.
+3. Keep it reasonably sized and fast (aim < 30KB).
+4. Use meaningful, polished copy — NO placeholder "Lorem ipsum".
+5. Return ONLY raw HTML starting with `<!DOCTYPE html>` and ending with `</html>`. No markdown fences, no explanations, no commentary.
 """.trimIndent()
 
         for (key in keys) {
