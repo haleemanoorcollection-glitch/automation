@@ -2,8 +2,10 @@ package com.aura.assistant
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -22,6 +24,7 @@ import org.json.JSONObject
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private var logReceiver: BroadcastReceiver? = null
 
     private val REQUIRED_PERMISSIONS = arrayOf(
         Manifest.permission.RECORD_AUDIO,
@@ -51,8 +54,48 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
         webView.loadUrl("file:///android_asset/index.html")
 
+        registerLogReceiver()
         requestPermissionsIfNeeded()
         requestNotificationPermissionIfNeeded()
+    }
+
+    private fun registerLogReceiver() {
+        logReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == AuraAccessibilityService.ACTION_LOG) {
+                    val msg = intent.getStringExtra(AuraAccessibilityService.EXTRA_LOG_MSG) ?: ""
+                    pushLogToUi(msg)
+                }
+            }
+        }
+        val filter = IntentFilter(AuraAccessibilityService.ACTION_LOG)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(logReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(logReceiver, filter)
+        }
+    }
+
+    private fun pushLogToUi(msg: String) {
+        val escaped = msg
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\n", " ")
+        webView.post {
+            webView.evaluateJavascript(
+                "window.__auraAppendLog && window.__auraAppendLog('$escaped');",
+                null
+            )
+        }
+    }
+
+    override fun onDestroy() {
+        try {
+            logReceiver?.let { unregisterReceiver(it) }
+        } catch (_: Exception) {}
+        logReceiver = null
+        super.onDestroy()
     }
 
     private fun requestPermissionsIfNeeded() {
@@ -138,7 +181,6 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun start_assistant(apiKey: String): String {
-            // Save voice key first
             getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
                 .edit().putString("voice_api_key", apiKey).apply()
 
@@ -166,6 +208,31 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun is_assistant_running(): Boolean {
             return VoiceAssistantService.isRunning
+        }
+
+        // ==================== Test Tap ====================
+
+        @JavascriptInterface
+        fun testTap(): String {
+            if (!AuraAccessibilityService.isRunning()) {
+                pushLogToUi("[TestTap] Accessibility service not running")
+                return "accessibility_not_enabled"
+            }
+            // Delay 1 second so user can switch to target app if desired
+            webView.postDelayed({
+                try {
+                    // Trigger via service instance
+                    val serviceIntent = Intent(AuraAccessibilityService.ACTION_LOG).apply {
+                        setPackage(packageName)
+                        putExtra(AuraAccessibilityService.EXTRA_LOG_MSG, "[TestTap] Triggering center tap")
+                    }
+                    sendBroadcast(serviceIntent)
+                    AuraAccessibilityService.testTapCompat()
+                } catch (e: Exception) {
+                    pushLogToUi("[TestTap] Error: ${e.message}")
+                }
+            }, 1000)
+            return "test_tap_scheduled"
         }
 
         // ==================== Permission Helpers ====================
