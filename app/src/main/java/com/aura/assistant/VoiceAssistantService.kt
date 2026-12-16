@@ -66,7 +66,7 @@ class VoiceAssistantService : Service() {
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
 
         const val SYSTEM_INSTRUCTION =
-            "You are a friendly, intelligent female AI personal assistant from Pakistan. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam. When you receive [SPEAK_NOW] followed by text, speak that text aloud naturally in Urdu without adding extra commentary."
+            "You are a friendly, intelligent female AI personal assistant from Pakistan. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam. When you receive [SPEAK_NOW] followed by text, speak that text aloud naturally in Urdu without adding extra commentary. When the user asks to send a WhatsApp message, directly call send_whatsapp_message with app_type, chat_name, and message_text. When the user asks to type on screen, directly call type_text_on_screen."
 
         @Volatile
         var isRunning: Boolean = false
@@ -266,6 +266,44 @@ class VoiceAssistantService : Service() {
         val declarations = JSONArray()
 
         declarations.put(JSONObject().apply {
+            put("name", "send_whatsapp_message")
+            put("description", "HIGH PRIORITY: Opens WhatsApp (normal/business/copy), searches for a chat by name using clipboard paste, taps the first chat row below the Chats heading, and pastes the message into the bottom input box. Does NOT press Send—leaves it ready for the user.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("app_type", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "whatsapp, whatsapp_business, or whatsapp_copy")
+                    })
+                    put("chat_name", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "Name of the friend or group to search for")
+                    })
+                    put("message_text", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "The message text to paste into the chat")
+                    })
+                })
+                put("required", JSONArray().put("app_type").put("chat_name").put("message_text"))
+            })
+        })
+
+        declarations.put(JSONObject().apply {
+            put("name", "type_text_on_screen")
+            put("description", "Types text into the currently open chat or visible editable field (e.g. WhatsApp message box, Chrome search bar). If the user already has a chat open, use this directly without opening WhatsApp again.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("text", JSONObject().apply {
+                        put("type", "STRING")
+                        put("description", "The text to type into the input field")
+                    })
+                })
+                put("required", JSONArray().put("text"))
+            })
+        })
+
+        declarations.put(JSONObject().apply {
             put("name", "open_app")
             put("description", "Opens an app on the device. Supported apps: youtube, whatsapp, whatsapp_business, whatsapp_copy, chrome, camera, clock, calendar, calculator, maps, gallery, settings, tiktok, instagram, facebook, playstore, files, dialer, phone.")
             put("parameters", JSONObject().apply {
@@ -407,44 +445,6 @@ class VoiceAssistantService : Service() {
         })
 
         declarations.put(JSONObject().apply {
-            put("name", "type_text_on_screen")
-            put("description", "Types text into the lowest visible editable input field on screen. In Chrome/search bars, presses Enter automatically.")
-            put("parameters", JSONObject().apply {
-                put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("text", JSONObject().apply {
-                        put("type", "STRING")
-                        put("description", "The text to type into the input field")
-                    })
-                })
-                put("required", JSONArray().put("text"))
-            })
-        })
-
-        declarations.put(JSONObject().apply {
-            put("name", "send_whatsapp_message")
-            put("description", "Opens WhatsApp, searches for a chat by name, opens it via safe tap, and types a message into the input box (leaves Send button for user to tap).")
-            put("parameters", JSONObject().apply {
-                put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("app_type", JSONObject().apply {
-                        put("type", "STRING")
-                        put("description", "whatsapp, whatsapp_business, or whatsapp_copy")
-                    })
-                    put("chat_name", JSONObject().apply {
-                        put("type", "STRING")
-                        put("description", "Name of the friend or group to search for")
-                    })
-                    put("message_text", JSONObject().apply {
-                        put("type", "STRING")
-                        put("description", "The message text to type into the chat")
-                    })
-                })
-                put("required", JSONArray().put("app_type").put("chat_name").put("message_text"))
-            })
-        })
-
-        declarations.put(JSONObject().apply {
             put("name", "scroll_screen")
             put("description", "Scrolls the current screen down or up (e.g. YouTube Shorts, Instagram Reels, web pages).")
             put("parameters", JSONObject().apply {
@@ -545,7 +545,7 @@ class VoiceAssistantService : Service() {
 
         declarations.put(JSONObject().apply {
             put("name", "execute_screen_task")
-            put("description", "Runs a multi-step UI-tree-guided automation on the current screen using a fast text-only map of visible elements. Example goals: 'Open WhatsApp, search Ahmad, open chat and type Main late aaunga', 'Play the first YouTube video'.")
+            put("description", "Runs a multi-step UI-tree-guided automation on the current screen using a fast text-only map of visible elements. Use only for complex multi-screen tasks not covered by send_whatsapp_message or type_text_on_screen.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -709,6 +709,12 @@ class VoiceAssistantService : Service() {
 
     private fun executeTool(name: String, args: JSONObject): String {
         return when (name) {
+            "send_whatsapp_message" -> sendWhatsAppMessage(
+                args.optString("app_type", "whatsapp"),
+                args.optString("chat_name", ""),
+                args.optString("message_text", "")
+            )
+            "type_text_on_screen" -> typeTextOnScreen(args.optString("text", ""))
             "open_app" -> openApp(args.optString("app_name", ""))
             "search_youtube" -> searchYouTube(args.optString("query", ""))
             "tap_video_result" -> tapVideoResult(args.optInt("position", 1))
@@ -725,12 +731,6 @@ class VoiceAssistantService : Service() {
             "adjust_volume" -> adjustVolume(args.optString("direction", ""))
             "get_battery_level" -> getBatteryLevel()
             "close_or_navigate" -> closeOrNavigate(args.optString("action", ""))
-            "type_text_on_screen" -> typeTextOnScreen(args.optString("text", ""))
-            "send_whatsapp_message" -> sendWhatsAppMessage(
-                args.optString("app_type", "whatsapp"),
-                args.optString("chat_name", ""),
-                args.optString("message_text", "")
-            )
             "scroll_screen" -> scrollScreen(args.optString("direction", ""))
             "click_text" -> clickText(args.optString("target_text", ""))
             "read_screen" -> readScreen()
@@ -743,7 +743,59 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    // ==================== UI-Tree Vision-Action Loop (Zero Screenshot) ====================
+    // ==================== WhatsApp Bulletproof 5-Step Flow ====================
+
+    private fun sendWhatsAppMessage(appType: String, chatName: String, messageText: String): String {
+        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
+        if (chatName.isBlank() || messageText.isBlank()) return "empty_chat_or_message"
+
+        serviceScope.launch {
+            try {
+                // Step 1: Launch requested WhatsApp
+                when (appType.lowercase().trim()) {
+                    "whatsapp" -> openApp("whatsapp")
+                    "whatsapp_business" -> openApp("whatsapp_business")
+                    "whatsapp_copy" -> openWhatsAppCopy()
+                    else -> openApp("whatsapp")
+                }
+
+                // Step 2: Wait, click search button, wait, paste chat_name into top EditText
+                delay(1500)
+                val searchClicked = AuraAccessibilityService.clickTopSearchButton()
+                if (!searchClicked) {
+                    AuraAccessibilityService.tapAtRelative(0.88f, 0.07f)
+                }
+                delay(600)
+                AuraAccessibilityService.pasteIntoTopSearchField(chatName)
+
+                // Step 3: Wait for results, tap first chat below "Chats" heading
+                delay(1300)
+                AuraAccessibilityService.tapFirstChatBelowChatsHeading()
+
+                // Step 4: Wait for chat to open, paste message into bottom EditText
+                delay(1000)
+                AuraAccessibilityService.pasteIntoBottomMessageBox(messageText)
+
+                // Do NOT press Send
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        return "whatsapp_automation_started"
+    }
+
+    // ==================== Direct Typing in Already-Open Chat ====================
+
+    private fun typeTextOnScreen(text: String): String {
+        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
+        if (text.isBlank()) return "empty_text"
+        // Direct paste into bottom EditText (skips WhatsApp launch + search)
+        val success = AuraAccessibilityService.pasteIntoBottomMessageBox(text)
+        return if (success) "text_pasted" else "text_paste_failed"
+    }
+
+    // ==================== UI-Tree Vision-Action Loop ====================
 
     private fun executeScreenTask(goal: String): String {
         if (goal.isBlank()) return "empty_goal"
@@ -811,7 +863,6 @@ class VoiceAssistantService : Service() {
                 "wait" -> { /* do nothing */ }
             }
 
-            // Recycle node references to avoid leaks
             nodeMap.values.forEach { try { it.recycle() } catch (_: Exception) {} }
 
             if (done) {
@@ -1159,47 +1210,6 @@ STRICT RULES:
             }
             else -> "invalid_action"
         }
-    }
-
-    private fun typeTextOnScreen(text: String): String {
-        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
-        if (text.isBlank()) return "empty_text"
-        val success = AuraAccessibilityService.typeText(text, autoEnter = true)
-        return if (success) "text_typed" else "text_type_failed"
-    }
-
-    private fun sendWhatsAppMessage(appType: String, chatName: String, messageText: String): String {
-        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
-        if (chatName.isBlank() || messageText.isBlank()) return "empty_chat_or_message"
-
-        serviceScope.launch {
-            try {
-                when (appType.lowercase().trim()) {
-                    "whatsapp" -> openApp("whatsapp")
-                    "whatsapp_business" -> openApp("whatsapp_business")
-                    "whatsapp_copy" -> openWhatsAppCopy()
-                    else -> openApp("whatsapp")
-                }
-
-                delay(1600)
-
-                val searchClicked = AuraAccessibilityService.clickTopSearchButton()
-                if (!searchClicked) {
-                    AuraAccessibilityService.tapAtRelative(0.88f, 0.07f)
-                }
-
-                delay(700)
-                AuraAccessibilityService.setTextInTopSearchField(chatName)
-                delay(1300)
-                AuraAccessibilityService.tapWhatsAppFirstChatRow()
-                delay(1000)
-                AuraAccessibilityService.setTextInBottomEditText(messageText)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-
-        return "whatsapp_automation_started"
     }
 
     private fun scrollScreen(direction: String): String {
