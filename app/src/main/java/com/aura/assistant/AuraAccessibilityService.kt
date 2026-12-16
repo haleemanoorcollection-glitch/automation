@@ -7,14 +7,18 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import java.io.ByteArrayOutputStream
 
 class AuraAccessibilityService : AccessibilityService() {
 
@@ -63,8 +67,6 @@ class AuraAccessibilityService : AccessibilityService() {
             ) ?: false
         }
 
-        // ==================== WhatsApp Bulletproof Helpers ====================
-
         fun pasteIntoTopSearchField(text: String): Boolean {
             return instance?.pasteToTopEditText(text) ?: false
         }
@@ -77,7 +79,6 @@ class AuraAccessibilityService : AccessibilityService() {
             return instance?.pasteToBottomEditText(text) ?: false
         }
 
-        // Legacy helpers
         fun tapAtRelative(rx: Float, ry: Float): Boolean {
             return instance?.performTapRelative(rx, ry) ?: false
         }
@@ -112,6 +113,12 @@ class AuraAccessibilityService : AccessibilityService() {
 
         fun readScreenText(): String {
             return instance?.extractScreenText() ?: ""
+        }
+
+        // ==================== Screenshot for Visual Inspiration ====================
+
+        fun captureScreenJpegBase64(): String? {
+            return instance?.takeScreenshotBase64()
         }
     }
 
@@ -154,6 +161,61 @@ class AuraAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {}
     }
 
+    // ==================== Screenshot Capture (RAM only) ====================
+
+    private fun takeScreenshotBase64(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            uiLog("takeScreenshot requires Android 11+")
+            return null
+        }
+        var result: String? = null
+        val latch = java.util.concurrent.CountDownLatch(1)
+
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        try {
+                            val hw = Bitmap.wrapHardwareBuffer(
+                                screenshot.hardwareBuffer,
+                                screenshot.colorSpace
+                            )
+                            screenshot.hardwareBuffer.close()
+                            if (hw != null) {
+                                val soft = hw.copy(Bitmap.Config.ARGB_8888, false)
+                                hw.recycle()
+                                // Resize to 720px width to reduce payload
+                                val targetW = 720
+                                val scale = targetW.toFloat() / soft.width.toFloat()
+                                val targetH = (soft.height * scale).toInt()
+                                val resized = Bitmap.createScaledBitmap(soft, targetW, targetH, true)
+                                soft.recycle()
+                                val baos = ByteArrayOutputStream()
+                                resized.compress(Bitmap.CompressFormat.JPEG, 60, baos)
+                                resized.recycle()
+                                result = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                            }
+                        } catch (e: Exception) {
+                            uiLog("Screenshot processing error: ${e.message}")
+                        }
+                        latch.countDown()
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        uiLog("Screenshot failed code=$errorCode")
+                        latch.countDown()
+                    }
+                }
+            )
+            latch.await(4, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            uiLog("takeScreenshot exception: ${e.message}")
+        }
+        return result
+    }
+
     // ==================== Clipboard Helper ====================
 
     private fun setClipboard(text: String) {
@@ -165,8 +227,6 @@ class AuraAccessibilityService : AccessibilityService() {
             uiLog("Clipboard error: ${e.message}")
         }
     }
-
-    // ==================== WhatsApp Step 2: Paste Search ====================
 
     private fun pasteToTopEditText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
@@ -197,8 +257,6 @@ class AuraAccessibilityService : AccessibilityService() {
         return true
     }
 
-    // ==================== WhatsApp Step 3: Chats Heading Anchor ====================
-
     private fun tapChatBelowHeading(): Boolean {
         val root = rootInActiveWindow ?: return false
 
@@ -212,17 +270,16 @@ class AuraAccessibilityService : AccessibilityService() {
             val tapX = screenW() * 0.55f
             val tapY = rect.bottom + 90f
             heading.recycle()
-            uiLog("Chats heading found at y=${rect.bottom}; tapping ($tapX, $tapY)")
+            uiLog("Chats heading at y=${rect.bottom}; tapping ($tapX, $tapY)")
             return performTap(tapX, tapY)
         }
 
-        uiLog("Chats heading not found; fallback tap at 24%")
+        uiLog("Chats heading not found; fallback 24%")
         return performTap(screenW() * 0.55f, screenH() * 0.24f)
     }
 
     private fun findHeadingNode(node: AccessibilityNodeInfo?, target: String): AccessibilityNodeInfo? {
         if (node == null) return null
-
         val nodeText = node.text?.toString() ?: ""
         if (nodeText.trim().equals(target, ignoreCase = true) && node.isVisibleToUser) {
             return node
@@ -238,8 +295,6 @@ class AuraAccessibilityService : AccessibilityService() {
         }
         return null
     }
-
-    // ==================== WhatsApp Step 4: Paste Bottom Message ====================
 
     private fun pasteToBottomEditText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
@@ -266,7 +321,7 @@ class AuraAccessibilityService : AccessibilityService() {
         }
 
         node.recycle()
-        uiLog("Pasted into bottom box (paste=$pasted)")
+        uiLog("Pasted bottom box (paste=$pasted)")
         return true
     }
 
@@ -276,13 +331,10 @@ class AuraAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return null
         val map = linkedMapOf<Int, AccessibilityNodeInfo>()
         val sb = StringBuilder()
-
         val activePackage = root.packageName?.toString() ?: "unknown"
         sb.append("ActiveApp: ").append(activePackage).append("\n")
-
         var nextId = 1
         collectNodes(root, map, sb, nextId, 45)
-
         return Pair(sb.toString(), map)
     }
 
@@ -308,26 +360,19 @@ class AuraAccessibilityService : AccessibilityService() {
             nodeDesc.isNotBlank() -> nodeDesc
             else -> ""
         }
-
         val isEditable = node.isEditable || node.className?.toString() == "android.widget.EditText"
         val isClickable = node.isClickable
         val isVisible = node.isVisibleToUser
-
-        val shouldInclude = isVisible &&
-            w > 20 && h > 20 &&
-            (label.isNotBlank() || isClickable || isEditable)
+        val shouldInclude = isVisible && w > 20 && h > 20 && (label.isNotBlank() || isClickable || isEditable)
 
         var currentId = startId
 
         if (shouldInclude && map.size < maxNodes) {
             val id = currentId
             currentId++
-
             map[id] = AccessibilityNodeInfo.obtain(node)
-
             val className = node.className?.toString() ?: "View"
             val shortClass = className.substringAfterLast(".")
-
             sb.append("[$id] ")
                 .append(shortClass)
                 .append(" | Label: \"")
@@ -345,7 +390,6 @@ class AuraAccessibilityService : AccessibilityService() {
             child.recycle()
             if (map.size >= maxNodes) break
         }
-
         return currentId
     }
 
@@ -354,21 +398,16 @@ class AuraAccessibilityService : AccessibilityService() {
     private fun performDualClick(id: Int): Boolean {
         val map = buildScreenTextMap()?.second ?: return false
         val node = map[id] ?: return false
-
         val rect = Rect()
         node.getBoundsInScreen(rect)
         val cx = rect.exactCenterX()
         val cy = rect.exactCenterY()
-
         var actionSuccess = false
-
         val clickable = findClickableAncestor(node, 3)
         if (clickable != null) {
             actionSuccess = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
-
         performTap(cx, cy)
-
         node.recycle()
         return actionSuccess || true
     }
@@ -387,27 +426,17 @@ class AuraAccessibilityService : AccessibilityService() {
         return null
     }
 
-    // ==================== Type Engine ====================
-
     private fun performType(id: Int, text: String, pressEnter: Boolean): Boolean {
         val map = buildScreenTextMap()?.second ?: return false
-
         var target: AccessibilityNodeInfo? = null
-
         val node = map[id]
         if (node != null && (node.isEditable || node.className?.toString() == "android.widget.EditText")) {
             target = node
         }
-
-        if (target == null) {
-            target = findLowestEditText(rootInActiveWindow, 0)
-        }
-
+        if (target == null) target = findLowestEditText(rootInActiveWindow, 0)
         if (target == null) return false
-
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-
         val args = Bundle().apply {
             putCharSequence(
                 AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
@@ -415,11 +444,7 @@ class AuraAccessibilityService : AccessibilityService() {
             )
         }
         val setSuccess = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-
-        if (setSuccess && pressEnter) {
-            pressImeEnter(target)
-        }
-
+        if (setSuccess && pressEnter) pressImeEnter(target)
         target.recycle()
         return setSuccess
     }
@@ -437,36 +462,22 @@ class AuraAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {}
     }
 
-    // ==================== Scroll / Back / Home ====================
-
     private fun performScroll(direction: String): Boolean {
         val width = screenW()
         val height = screenH()
         val centerX = width * 0.5f
-
         val path = Path()
         val startY: Float
         val endY: Float
-
         when (direction.lowercase().trim()) {
-            "down" -> {
-                startY = height * 0.78f
-                endY = height * 0.22f
-            }
-            "up" -> {
-                startY = height * 0.25f
-                endY = height * 0.78f
-            }
+            "down" -> { startY = height * 0.78f; endY = height * 0.22f }
+            "up" -> { startY = height * 0.25f; endY = height * 0.78f }
             else -> return false
         }
-
         path.moveTo(centerX, startY)
         path.lineTo(centerX, endY)
-
         return dispatchGestureOnMain(path, 300, "scroll_$direction")
     }
-
-    // ==================== Gesture Tap Helper (MAIN THREAD) ====================
 
     private fun screenW(): Float = resources.displayMetrics.widthPixels.toFloat()
     private fun screenH(): Float = resources.displayMetrics.heightPixels.toFloat()
@@ -479,17 +490,13 @@ class AuraAccessibilityService : AccessibilityService() {
 
     private fun dispatchGestureOnMain(path: Path, durationMs: Long, label: String): Boolean {
         val stroke = GestureDescription.StrokeDescription(path, 0, durationMs)
-        val gesture = GestureDescription.Builder()
-            .addStroke(stroke)
-            .build()
-
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
         mainHandler.post {
             try {
                 val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {
                         uiLog("Gesture COMPLETED: $label")
                     }
-
                     override fun onCancelled(gestureDescription: GestureDescription?) {
                         uiLog("Gesture CANCELLED: $label")
                     }
@@ -502,24 +509,14 @@ class AuraAccessibilityService : AccessibilityService() {
         return true
     }
 
-    private fun performTapRelative(rx: Float, ry: Float): Boolean {
-        return performTap(screenW() * rx, screenH() * ry)
-    }
+    private fun performTapRelative(rx: Float, ry: Float): Boolean = performTap(screenW() * rx, screenH() * ry)
 
     private fun performTapVideo(position: Int): Boolean {
-        val yRatio = when (position) {
-            1 -> 0.34f
-            2 -> 0.68f
-            else -> 0.34f
-        }
+        val yRatio = when (position) { 1 -> 0.34f; 2 -> 0.68f; else -> 0.34f }
         return performTap(screenW() * 0.5f, screenH() * yRatio)
     }
 
-    private fun performTapWhatsAppFirstRow(): Boolean {
-        return tapChatBelowHeading()
-    }
-
-    // ==================== Test Tap ====================
+    private fun performTapWhatsAppFirstRow(): Boolean = tapChatBelowHeading()
 
     fun testTap() {
         val cx = screenW() / 2f
@@ -528,11 +525,8 @@ class AuraAccessibilityService : AccessibilityService() {
         performTap(cx, cy)
     }
 
-    // ==================== Legacy Helpers ====================
-
     private fun performClickTopSearch(): Boolean {
         val root = rootInActiveWindow ?: return false
-
         val byId = listOf(
             "com.whatsapp:id/menuitem_search",
             "com.whatsapp:id/search",
@@ -545,34 +539,22 @@ class AuraAccessibilityService : AccessibilityService() {
                 val node = nodes[0]
                 val success = clickNode(node)
                 node.recycle()
-                if (success) {
-                    uiLog("Search button clicked by id=$id")
-                    return true
-                }
+                if (success) { uiLog("Search clicked by id=$id"); return true }
             }
         }
-
         val byDesc = findNodeByDescription(root, "Search")
         if (byDesc != null) {
             val success = clickNode(byDesc)
             byDesc.recycle()
-            if (success) {
-                uiLog("Search button clicked by description")
-                return true
-            }
+            if (success) { uiLog("Search clicked by desc"); return true }
         }
-
         val byText = findNodeByText(root, "Search")
         if (byText != null) {
             val success = clickNode(byText)
             byText.recycle()
-            if (success) {
-                uiLog("Search button clicked by text")
-                return true
-            }
+            if (success) { uiLog("Search clicked by text"); return true }
         }
-
-        uiLog("Search button not found; fallback tap top-right")
+        uiLog("Search not found; fallback top-right tap")
         return performTap(screenW() * 0.88f, screenH() * 0.07f)
     }
 
@@ -593,21 +575,11 @@ class AuraAccessibilityService : AccessibilityService() {
         if (node == null) return null
         val rect = Rect()
         node.getBoundsInScreen(rect)
-
-        if (node.isVisibleToUser &&
-            node.isEditable &&
-            rect.top < maxTop &&
-            rect.bottom > 0
-        ) {
-            return node
-        }
+        if (node.isVisibleToUser && node.isEditable && rect.top < maxTop && rect.bottom > 0) return node
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val found = findTopEditText(child, maxTop)
-            if (found != null) {
-                child.recycle()
-                return found
-            }
+            if (found != null) { child.recycle(); return found }
             child.recycle()
         }
         return null
@@ -629,38 +601,28 @@ class AuraAccessibilityService : AccessibilityService() {
 
     private fun findLowestEditText(node: AccessibilityNodeInfo?, minTop: Int): AccessibilityNodeInfo? {
         if (node == null) return null
-
         var best: AccessibilityNodeInfo? = null
         var bestTop = -1
-
         fun traverse(n: AccessibilityNodeInfo?) {
             if (n == null) return
             val rect = Rect()
             n.getBoundsInScreen(rect)
-            val isEdit = n.isEditable ||
-                n.className?.toString() == "android.widget.EditText"
-
+            val isEdit = n.isEditable || n.className?.toString() == "android.widget.EditText"
             if (n.isVisibleToUser && isEdit && rect.top > minTop) {
-                if (rect.top > bestTop) {
-                    best = n
-                    bestTop = rect.top
-                }
+                if (rect.top > bestTop) { best = n; bestTop = rect.top }
             }
-
             for (i in 0 until n.childCount) {
                 val child = n.getChild(i) ?: continue
                 traverse(child)
                 child.recycle()
             }
         }
-
         traverse(node)
         return best
     }
 
     private fun injectText(text: String, autoEnter: Boolean): Boolean {
         val root = rootInActiveWindow ?: return false
-
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focused != null && focused.isEditable) {
             val success = setTextOnNode(focused, text)
@@ -668,7 +630,6 @@ class AuraAccessibilityService : AccessibilityService() {
             focused.recycle()
             return success
         }
-
         val lowest = findLowestEditText(root, 0)
         if (lowest != null) {
             lowest.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -678,7 +639,6 @@ class AuraAccessibilityService : AccessibilityService() {
             lowest.recycle()
             return success
         }
-
         val editable = findEditableNode(root)
         if (editable != null) {
             val success = setTextOnNode(editable, text)
@@ -686,7 +646,6 @@ class AuraAccessibilityService : AccessibilityService() {
             editable.recycle()
             return success
         }
-
         return false
     }
 
@@ -706,10 +665,7 @@ class AuraAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val found = findEditableNode(child)
-            if (found != null) {
-                child.recycle()
-                return found
-            }
+            if (found != null) { child.recycle(); return found }
             child.recycle()
         }
         return null
@@ -717,26 +673,18 @@ class AuraAccessibilityService : AccessibilityService() {
 
     private fun clickNode(node: AccessibilityNodeInfo): Boolean {
         val clickable = findClickableAncestor(node, 3)
-        if (clickable != null) {
-            val success = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            return success
-        }
+        if (clickable != null) return clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     private fun findNodeByText(node: AccessibilityNodeInfo?, text: String): AccessibilityNodeInfo? {
         if (node == null) return null
         val nodeText = node.text?.toString() ?: ""
-        if (nodeText.contains(text, ignoreCase = true) && node.isVisibleToUser) {
-            return node
-        }
+        if (nodeText.contains(text, ignoreCase = true) && node.isVisibleToUser) return node
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val found = findNodeByText(child, text)
-            if (found != null) {
-                child.recycle()
-                return found
-            }
+            if (found != null) { child.recycle(); return found }
             child.recycle()
         }
         return null
@@ -745,16 +693,11 @@ class AuraAccessibilityService : AccessibilityService() {
     private fun findNodeByDescription(node: AccessibilityNodeInfo?, desc: String): AccessibilityNodeInfo? {
         if (node == null) return null
         val nodeDesc = node.contentDescription?.toString() ?: ""
-        if (nodeDesc.contains(desc, ignoreCase = true) && node.isVisibleToUser) {
-            return node
-        }
+        if (nodeDesc.contains(desc, ignoreCase = true) && node.isVisibleToUser) return node
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val found = findNodeByDescription(child, desc)
-            if (found != null) {
-                child.recycle()
-                return found
-            }
+            if (found != null) { child.recycle(); return found }
             child.recycle()
         }
         return null
@@ -771,26 +714,17 @@ class AuraAccessibilityService : AccessibilityService() {
         return false
     }
 
-    private fun findNodeByTextOrDesc(
-        node: AccessibilityNodeInfo?,
-        target: String
-    ): AccessibilityNodeInfo? {
+    private fun findNodeByTextOrDesc(node: AccessibilityNodeInfo?, target: String): AccessibilityNodeInfo? {
         if (node == null) return null
         val nodeText = node.text?.toString() ?: ""
         val nodeDesc = node.contentDescription?.toString() ?: ""
-        if ((nodeText.contains(target, ignoreCase = true) ||
-                nodeDesc.contains(target, ignoreCase = true)) &&
-            node.isVisibleToUser
-        ) {
+        if ((nodeText.contains(target, ignoreCase = true) || nodeDesc.contains(target, ignoreCase = true)) && node.isVisibleToUser) {
             return node
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val found = findNodeByTextOrDesc(child, target)
-            if (found != null) {
-                child.recycle()
-                return found
-            }
+            if (found != null) { child.recycle(); return found }
             child.recycle()
         }
         return null
@@ -808,12 +742,8 @@ class AuraAccessibilityService : AccessibilityService() {
         if (node.isVisibleToUser) {
             val text = node.text?.toString()
             val desc = node.contentDescription?.toString()
-            if (!text.isNullOrBlank()) {
-                sb.append(text).append(" ")
-            }
-            if (!desc.isNullOrBlank() && desc != text) {
-                sb.append(desc).append(" ")
-            }
+            if (!text.isNullOrBlank()) sb.append(text).append(" ")
+            if (!desc.isNullOrBlank() && desc != text) sb.append(desc).append(" ")
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
