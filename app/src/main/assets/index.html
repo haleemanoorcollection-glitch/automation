@@ -26,7 +26,6 @@
             flex-direction: column;
         }
 
-        /* ==================== Top Header Bar ==================== */
         .top-bar {
             display: flex;
             align-items: center;
@@ -51,12 +50,9 @@
             justify-content: center;
             cursor: pointer;
             padding: 0;
-            transition: background 0.2s;
         }
 
-        .hamburger-btn:active {
-            background: rgba(139, 92, 246, 0.25);
-        }
+        .hamburger-btn:active { background: rgba(139, 92, 246, 0.25); }
 
         .hamburger-btn svg {
             width: 20px;
@@ -82,7 +78,6 @@
             -webkit-text-fill-color: transparent;
             background-clip: text;
             letter-spacing: 0.4px;
-            text-shadow: 0 0 20px rgba(168, 85, 247, 0.4);
         }
 
         .app-subtitle {
@@ -102,28 +97,12 @@
             transition: background 0.3s, box-shadow 0.3s;
         }
 
-        .status-dot.connected {
-            background: #22c55e;
-            box-shadow: 0 0 10px rgba(34, 197, 94, 0.7);
-        }
+        .status-dot.connected { background: #22c55e; box-shadow: 0 0 10px rgba(34, 197, 94, 0.7); }
+        .status-dot.connecting { background: #f59e0b; box-shadow: 0 0 10px rgba(245, 158, 11, 0.7); animation: pulse-dot 1s infinite; }
+        .status-dot.error { background: #ef4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.7); }
 
-        .status-dot.connecting {
-            background: #f59e0b;
-            box-shadow: 0 0 10px rgba(245, 158, 11, 0.7);
-            animation: pulse-dot 1s infinite;
-        }
+        @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
-        .status-dot.error {
-            background: #ef4444;
-            box-shadow: 0 0 10px rgba(239, 68, 68, 0.7);
-        }
-
-        @keyframes pulse-dot {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.4; }
-        }
-
-        /* ==================== Main Stage ==================== */
         .main-stage {
             flex: 1;
             position: relative;
@@ -137,11 +116,8 @@
             flex-direction: column;
         }
 
-        .view.active {
-            display: flex;
-        }
+        .view.active { display: flex; }
 
-        /* ==================== Voice Assistant View ==================== */
         .voice-center {
             flex: 1;
             display: flex;
@@ -190,20 +166,9 @@
                 inset 0 0 60px rgba(200, 150, 255, 0.6);
         }
 
-        @keyframes breathe {
-            0%, 100% { transform: scale(1); }
-            50% { transform: scale(1.06); }
-        }
-
-        @keyframes ripple {
-            0%, 100% { transform: scale(1); }
-            50% { transform: scale(1.12); }
-        }
-
-        @keyframes glow {
-            0% { transform: scale(1); }
-            100% { transform: scale(1.08); }
-        }
+        @keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+        @keyframes ripple { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+        @keyframes glow { 0% { transform: scale(1); } 100% { transform: scale(1.08); } }
 
         .orb-ring {
             position: absolute;
@@ -213,24 +178,12 @@
             border: 1.5px solid rgba(139, 92, 246, 0.25);
             z-index: 1;
             opacity: 0;
-            transition: opacity 0.3s;
         }
 
-        .orb-ring.active {
-            opacity: 1;
-            animation: ring-expand 1.5s ease-out infinite;
-        }
+        .orb-ring.active { opacity: 1; animation: ring-expand 1.5s ease-out infinite; }
+        .orb-ring:nth-child(2) { width: 240px; height: 240px; animation-delay: 0.5s; }
 
-        .orb-ring:nth-child(2) {
-            width: 240px;
-            height: 240px;
-            animation-delay: 0.5s;
-        }
-
-        @keyframes ring-expand {
-            0% { transform: scale(0.8); opacity: 0.6; }
-            100% { transform: scale(1.4); opacity: 0; }
-        }
+        @keyframes ring-expand { 0% { transform: scale(0.8); opacity: 0.6; } 100% { transform: scale(1.4); opacity: 0; } }
 
         .voice-bottom {
             padding: 16px 24px 32px;
@@ -248,9 +201,7 @@
             min-height: 22px;
         }
 
-        .status-text.active {
-            color: #A855F7;
-        }
+        .status-text.active { color: #A855F7; }
 
         .toggle-btn {
             background: linear-gradient(135deg, #8B5CF6, #A855F7);
@@ -261,24 +212,15 @@
             font-size: 17px;
             font-weight: 700;
             cursor: pointer;
-            letter-spacing: 0.3px;
-            box-shadow:
-                0 4px 24px rgba(139, 92, 246, 0.5),
-                0 0 60px rgba(139, 92, 246, 0.2);
-            transition: transform 0.15s, box-shadow 0.15s, background 0.3s;
+            box-shadow: 0 4px 24px rgba(139, 92, 246, 0.5);
+            transition: transform 0.15s, background 0.3s;
             min-width: 220px;
         }
 
         .toggle-btn:active { transform: scale(0.96); }
+        .toggle-btn.running { background: linear-gradient(135deg, #ef4444, #dc2626); }
 
-        .toggle-btn.running {
-            background: linear-gradient(135deg, #ef4444, #dc2626);
-            box-shadow:
-                0 4px 24px rgba(239, 68, 68, 0.5),
-                0 0 60px rgba(239, 68, 68, 0.2);
-        }
-
-        /* ==================== Live Web Studio View ==================== */
+        /* Live Web Studio */
         .studio-toolbar {
             display: flex;
             align-items: center;
@@ -291,14 +233,7 @@
             overflow-x: auto;
         }
 
-        .studio-title {
-            font-size: 13px;
-            font-weight: 700;
-            color: #c4b5fd;
-            flex: 1;
-            text-align: center;
-            white-space: nowrap;
-        }
+        .studio-title { font-size: 13px; font-weight: 700; color: #c4b5fd; flex: 1; text-align: center; white-space: nowrap; }
 
         .tool-btn {
             background: rgba(30, 30, 36, 0.85);
@@ -313,9 +248,7 @@
             flex-shrink: 0;
         }
 
-        .tool-btn:active {
-            background: rgba(139, 92, 246, 0.25);
-        }
+        .tool-btn:active { background: rgba(139, 92, 246, 0.25); }
 
         .studio-banner {
             padding: 8px 12px;
@@ -329,17 +262,8 @@
             flex-shrink: 0;
         }
 
-        .studio-banner.visible {
-            display: block;
-            animation: fadeInOut 3s ease-in-out;
-        }
-
-        @keyframes fadeInOut {
-            0% { opacity: 0; }
-            15% { opacity: 1; }
-            85% { opacity: 1; }
-            100% { opacity: 0.7; }
-        }
+        .studio-banner.visible { display: block; animation: fadeInOut 3s ease-in-out; }
+        @keyframes fadeInOut { 0% { opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0.7; } }
 
         .studio-frame-wrap {
             flex: 1;
@@ -348,13 +272,7 @@
             overflow: hidden;
         }
 
-        .studio-frame {
-            width: 100%;
-            height: 100%;
-            border: none;
-            display: block;
-            background: #fff;
-        }
+        .studio-frame { width: 100%; height: 100%; border: none; display: block; background: #fff; }
 
         .studio-frame.mobile-preview {
             width: 380px;
@@ -378,9 +296,7 @@
             z-index: 5;
         }
 
-        .studio-code-view.visible {
-            display: block;
-        }
+        .studio-code-view.visible { display: block; }
 
         .studio-dock {
             display: flex;
@@ -397,9 +313,7 @@
             height: 44px;
             border-radius: 50%;
             background: radial-gradient(circle at 35% 35%, #A855F7, #8B5CF6 40%, #4c1d95 75%, #1e1b4b);
-            box-shadow:
-                0 0 20px rgba(139, 92, 246, 0.6),
-                inset 0 0 15px rgba(168, 85, 247, 0.4);
+            box-shadow: 0 0 20px rgba(139, 92, 246, 0.6);
             flex-shrink: 0;
             animation: breathe 3s ease-in-out infinite;
         }
@@ -429,11 +343,143 @@
             white-space: nowrap;
         }
 
-        .studio-dock-btn.running {
-            background: linear-gradient(135deg, #ef4444, #dc2626);
+        .studio-dock-btn.running { background: linear-gradient(135deg, #ef4444, #dc2626); }
+
+        /* ==================== Teach Skills View ==================== */
+        .skills-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 16px;
+            background: rgba(18, 18, 22, 0.9);
+            border-bottom: 1px solid rgba(139, 92, 246, 0.2);
+            flex-shrink: 0;
         }
 
-        /* ==================== Hamburger Drawer ==================== */
+        .skills-title {
+            font-size: 17px;
+            font-weight: 800;
+            background: linear-gradient(135deg, #c084fc, #A855F7, #8B5CF6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .add-skill-btn {
+            width: 38px;
+            height: 38px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #8B5CF6, #A855F7);
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 0 16px rgba(139, 92, 246, 0.5);
+        }
+
+        .add-skill-btn:active { transform: scale(0.95); }
+
+        .add-skill-btn svg {
+            width: 22px;
+            height: 22px;
+            fill: none;
+            stroke: #fff;
+            stroke-width: 2.4;
+            stroke-linecap: round;
+        }
+
+        .skills-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .skills-empty {
+            text-align: center;
+            color: rgba(232, 232, 237, 0.5);
+            font-size: 13px;
+            padding: 40px 20px;
+            line-height: 1.6;
+        }
+
+        .skill-card {
+            background: rgba(30, 30, 36, 0.85);
+            border: 1px solid rgba(139, 92, 246, 0.3);
+            border-radius: 16px;
+            padding: 14px 14px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+        }
+
+        .skill-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .skill-name {
+            font-size: 14px;
+            font-weight: 700;
+            color: #e8e8ed;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .skill-meta {
+            font-size: 11px;
+            color: rgba(232, 232, 237, 0.5);
+            margin-top: 3px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .step-badge {
+            background: rgba(139, 92, 246, 0.25);
+            color: #c4b5fd;
+            font-weight: 600;
+            font-size: 10px;
+            padding: 2px 8px;
+            border-radius: 20px;
+        }
+
+        .skill-action-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: rgba(18, 18, 22, 0.85);
+            border: 1px solid rgba(139, 92, 246, 0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            padding: 0;
+        }
+
+        .skill-action-btn:active { background: rgba(139, 92, 246, 0.25); }
+
+        .skill-action-btn svg {
+            width: 18px;
+            height: 18px;
+            fill: none;
+            stroke: #c4b5fd;
+            stroke-width: 1.9;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        .skill-action-btn.play svg { stroke: #4ade80; }
+        .skill-action-btn.delete svg { stroke: #f87171; }
+
+        /* ==================== Drawer ==================== */
         .drawer-overlay {
             position: fixed;
             inset: 0;
@@ -443,9 +489,7 @@
             display: none;
         }
 
-        .drawer-overlay.visible {
-            display: block;
-        }
+        .drawer-overlay.visible { display: block; }
 
         .drawer {
             position: fixed;
@@ -464,9 +508,7 @@
             padding: 20px 14px;
         }
 
-        .drawer.visible {
-            transform: translateX(0);
-        }
+        .drawer.visible { transform: translateX(0); }
 
         .drawer-title {
             font-size: 17px;
@@ -490,18 +532,11 @@
             font-size: 14px;
             font-weight: 600;
             cursor: pointer;
-            transition: background 0.2s;
             margin-bottom: 4px;
         }
 
-        .drawer-item:active {
-            background: rgba(139, 92, 246, 0.2);
-        }
-
-        .drawer-item.active {
-            background: rgba(139, 92, 246, 0.25);
-            color: #c4b5fd;
-        }
+        .drawer-item:active { background: rgba(139, 92, 246, 0.2); }
+        .drawer-item.active { background: rgba(139, 92, 246, 0.25); color: #c4b5fd; }
 
         .drawer-item svg {
             width: 20px;
@@ -514,7 +549,7 @@
             flex-shrink: 0;
         }
 
-        /* ==================== Settings Modal ==================== */
+        /* ==================== Modals ==================== */
         .modal-overlay {
             position: fixed;
             inset: 0;
@@ -528,9 +563,7 @@
             overflow-y: auto;
         }
 
-        .modal-overlay.visible {
-            display: flex;
-        }
+        .modal-overlay.visible { display: flex; }
 
         .modal {
             width: 100%;
@@ -540,9 +573,7 @@
             border: 1px solid rgba(139, 92, 246, 0.35);
             border-radius: 20px;
             padding: 20px;
-            box-shadow:
-                0 20px 60px rgba(0, 0, 0, 0.7),
-                0 0 40px rgba(139, 92, 246, 0.15);
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
             margin-top: 10px;
             margin-bottom: 20px;
         }
@@ -554,11 +585,7 @@
             margin-bottom: 16px;
         }
 
-        .modal-title {
-            font-size: 18px;
-            font-weight: 700;
-            color: #e8e8ed;
-        }
+        .modal-title { font-size: 18px; font-weight: 700; color: #e8e8ed; }
 
         .modal-close {
             width: 32px;
@@ -573,18 +600,9 @@
             padding: 0;
         }
 
-        .modal-close svg {
-            width: 16px;
-            height: 16px;
-            fill: none;
-            stroke: #c4b5fd;
-            stroke-width: 2;
-            stroke-linecap: round;
-        }
+        .modal-close svg { width: 16px; height: 16px; fill: none; stroke: #c4b5fd; stroke-width: 2; stroke-linecap: round; }
 
-        .key-section {
-            margin-bottom: 14px;
-        }
+        .key-section { margin-bottom: 14px; }
 
         .key-label {
             font-size: 12px;
@@ -600,11 +618,7 @@
             font-size: 11px;
         }
 
-        .key-input-row {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-        }
+        .key-input-row { display: flex; gap: 8px; align-items: center; }
 
         .key-input-wrap {
             flex: 1;
@@ -624,9 +638,7 @@
             outline: none;
         }
 
-        .key-input:focus {
-            border-color: #8B5CF6;
-        }
+        .key-input:focus { border-color: #8B5CF6; }
 
         .eye-btn {
             position: absolute;
@@ -635,9 +647,6 @@
             border: none;
             cursor: pointer;
             padding: 4px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
         }
 
         .eye-btn svg {
@@ -650,9 +659,7 @@
             stroke-linejoin: round;
         }
 
-        .eye-btn.active svg {
-            stroke: #A855F7;
-        }
+        .eye-btn.active svg { stroke: #A855F7; }
 
         .save-key-btn {
             background: linear-gradient(135deg, #8B5CF6, #A855F7);
@@ -667,25 +674,12 @@
             min-width: 62px;
         }
 
-        .save-key-btn.saved {
-            background: linear-gradient(135deg, #22c55e, #16a34a);
-        }
+        .save-key-btn.saved { background: linear-gradient(135deg, #22c55e, #16a34a); }
 
-        .divider {
-            height: 1px;
-            background: rgba(139, 92, 246, 0.2);
-            margin: 16px 0;
-        }
+        .divider { height: 1px; background: rgba(139, 92, 246, 0.2); margin: 16px 0; }
 
-        .debug-tools-row {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 10px;
-        }
-
-        .debug-tools-row .pill-btn {
-            flex: 1;
-        }
+        .debug-tools-row { display: flex; gap: 10px; margin-bottom: 10px; }
+        .debug-tools-row .pill-btn { flex: 1; }
 
         .pill-btn {
             background: rgba(18, 18, 22, 0.85);
@@ -698,9 +692,7 @@
             cursor: pointer;
         }
 
-        .pill-btn:active {
-            background: rgba(139, 92, 246, 0.25);
-        }
+        .pill-btn:active { background: rgba(139, 92, 246, 0.25); }
 
         .debug-log {
             max-height: 140px;
@@ -716,18 +708,50 @@
             display: none;
         }
 
-        .debug-log.visible {
-            display: block;
+        .debug-log.visible { display: block; }
+        .debug-log .log-line { word-break: break-all; }
+
+        /* Skill name prompt modal */
+        .prompt-input {
+            width: 100%;
+            background: rgba(18, 18, 22, 0.9);
+            border: 1px solid rgba(139, 92, 246, 0.3);
+            border-radius: 10px;
+            padding: 11px 14px;
+            color: #e8e8ed;
+            font-size: 13px;
+            outline: none;
+            margin-bottom: 14px;
         }
 
-        .debug-log .log-line {
-            word-break: break-all;
+        .prompt-input:focus { border-color: #8B5CF6; }
+
+        .prompt-actions { display: flex; gap: 10px; justify-content: flex-end; }
+
+        .prompt-btn {
+            padding: 10px 18px;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+        }
+
+        .prompt-btn.cancel {
+            background: rgba(30, 30, 36, 0.9);
+            color: #c4b5fd;
+            border: 1px solid rgba(139, 92, 246, 0.3);
+        }
+
+        .prompt-btn.continue {
+            background: linear-gradient(135deg, #8B5CF6, #A855F7);
+            color: #fff;
         }
     </style>
 </head>
 <body>
 
-    <!-- ==================== Top Header Bar ==================== -->
+    <!-- Top Bar -->
     <div class="top-bar">
         <button class="hamburger-btn" id="hamburgerBtn" aria-label="Menu">
             <svg viewBox="0 0 24 24">
@@ -743,10 +767,10 @@
         <div class="status-dot" id="statusDot"></div>
     </div>
 
-    <!-- ==================== Main Stage ==================== -->
+    <!-- Main Stage -->
     <div class="main-stage">
 
-        <!-- Voice Assistant View -->
+        <!-- Voice Assistant -->
         <div class="view active" id="voiceView">
             <div class="voice-center">
                 <div class="orb-container">
@@ -761,7 +785,7 @@
             </div>
         </div>
 
-        <!-- Live Web Studio View -->
+        <!-- Live Web Studio -->
         <div class="view" id="studioView">
             <div class="studio-toolbar">
                 <button class="tool-btn" id="studioMenuBtn">≡</button>
@@ -783,9 +807,23 @@
             </div>
         </div>
 
+        <!-- Teach Skills -->
+        <div class="view" id="skillsView">
+            <div class="skills-header">
+                <div class="skills-title">Teach Skills</div>
+                <button class="add-skill-btn" id="addSkillBtn" aria-label="Add Skill">
+                    <svg viewBox="0 0 24 24">
+                        <line x1="12" y1="5" x2="12" y2="19"/>
+                        <line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="skills-list" id="skillsList"></div>
+        </div>
+
     </div>
 
-    <!-- ==================== Hamburger Drawer ==================== -->
+    <!-- Drawer -->
     <div class="drawer-overlay" id="drawerOverlay"></div>
     <div class="drawer" id="drawer">
         <div class="drawer-title">Aura Assistant</div>
@@ -806,6 +844,12 @@
             </svg>
             Live Web Studio
         </div>
+        <div class="drawer-item" data-view="skills" id="drawerSkills">
+            <svg viewBox="0 0 24 24">
+                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+            </svg>
+            Teach Skills
+        </div>
         <div class="drawer-item" data-view="settings" id="drawerSettings">
             <svg viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="3"/>
@@ -815,7 +859,7 @@
         </div>
     </div>
 
-    <!-- ==================== Settings Modal ==================== -->
+    <!-- Settings Modal -->
     <div class="modal-overlay" id="modalOverlay">
         <div class="modal">
             <div class="modal-header">
@@ -886,6 +930,26 @@
         </div>
     </div>
 
+    <!-- Skill Name Prompt Modal -->
+    <div class="modal-overlay" id="promptOverlay">
+        <div class="modal">
+            <div class="modal-header">
+                <div class="modal-title" id="promptTitle">Enter Skill Name</div>
+                <button class="modal-close" id="promptClose" aria-label="Close">
+                    <svg viewBox="0 0 24 24">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <input type="text" id="promptInput" class="prompt-input" placeholder="e.g. InShot Photo Edit" autocomplete="off" />
+            <div class="prompt-actions">
+                <button class="prompt-btn cancel" id="promptCancel">Cancel</button>
+                <button class="prompt-btn continue" id="promptContinue">Continue</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         (function () {
             'use strict';
@@ -913,10 +977,12 @@
             const drawerOverlay = document.getElementById('drawerOverlay');
             const drawerVoice = document.getElementById('drawerVoice');
             const drawerStudio = document.getElementById('drawerStudio');
+            const drawerSkills = document.getElementById('drawerSkills');
             const drawerSettings = document.getElementById('drawerSettings');
 
             const voiceView = document.getElementById('voiceView');
             const studioView = document.getElementById('studioView');
+            const skillsView = document.getElementById('skillsView');
 
             const modalOverlay = document.getElementById('modalOverlay');
             const modalClose = document.getElementById('modalClose');
@@ -927,12 +993,22 @@
             const logsBtn = document.getElementById('logsBtn');
             const debugLog = document.getElementById('debugLog');
 
+            const addSkillBtn = document.getElementById('addSkillBtn');
+            const skillsList = document.getElementById('skillsList');
+            const promptOverlay = document.getElementById('promptOverlay');
+            const promptTitle = document.getElementById('promptTitle');
+            const promptInput = document.getElementById('promptInput');
+            const promptClose = document.getElementById('promptClose');
+            const promptCancel = document.getElementById('promptCancel');
+            const promptContinue = document.getElementById('promptContinue');
+
             let isRunning = false;
             let currentSavedHtml = '';
+            let promptMode = 'add'; // 'add' | 'rename'
+            let renamingSkillId = '';
 
-            const PLACEHOLDER_HTML = '<!DOCTYPE html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;font-family:-apple-system,sans-serif;background:#121216;color:#c4b5fd;"><div style="text-align:center;padding:24px;"><div style="font-size:22px;font-weight:800;margin-bottom:10px;background:linear-gradient(135deg,#A855F7,#8B5CF6);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">Live Web Studio</div><p style="font-size:14px;color:#a1a1aa;max-width:260px;margin:0 auto;line-height:1.6;">Ask Aura to create or update your website!</p></div></body></html>';
+            const PLACEHOLDER_HTML = '<!DOCTYPE html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;font-family:-apple-system,sans-serif;background:#121216;color:#c4b5fd;"><div style="text-align:center;padding:24px;"><div style="font-size:22px;font-weight:800;margin-bottom:10px;">Live Web Studio</div><p style="font-size:14px;color:#a1a1aa;max-width:260px;margin:0 auto;line-height:1.6;">Ask Aura to create or update your website!</p></div></body></html>';
 
-            // ==================== Helpers ====================
             function setStatus(text, active) {
                 statusText.textContent = text;
                 statusText.className = 'status-text' + (active ? ' active' : '');
@@ -971,12 +1047,18 @@
             function showView(viewName) {
                 voiceView.classList.remove('active');
                 studioView.classList.remove('active');
+                skillsView.classList.remove('active');
                 drawerVoice.classList.remove('active');
                 drawerStudio.classList.remove('active');
+                drawerSkills.classList.remove('active');
 
                 if (viewName === 'studio') {
                     studioView.classList.add('active');
                     drawerStudio.classList.add('active');
+                } else if (viewName === 'skills') {
+                    skillsView.classList.add('active');
+                    drawerSkills.classList.add('active');
+                    refreshSkillsList();
                 } else {
                     voiceView.classList.add('active');
                     drawerVoice.classList.add('active');
@@ -984,17 +1066,12 @@
                 closeDrawer();
             }
 
-            // ==================== Link-Interception Script for Iframe ====================
-            // Prevents clicking any <a>/<button> inside the preview from navigating
-            // the iframe to index.html (which caused the "mirror screen" bug).
             const IFRAME_LOCK_SCRIPT = '<script>' +
                 'document.addEventListener("click", function(e) {' +
                 '  var el = e.target;' +
                 '  while (el && el !== document) {' +
                 '    if (el.tagName === "A" || el.tagName === "BUTTON" || el.getAttribute("role") === "button") {' +
-                '      e.preventDefault();' +
-                '      e.stopPropagation();' +
-                '      return false;' +
+                '      e.preventDefault(); e.stopPropagation(); return false;' +
                 '    }' +
                 '    el = el.parentElement;' +
                 '  }' +
@@ -1018,23 +1095,17 @@
                 studioCodeView.textContent = html || PLACEHOLDER_HTML;
             }
 
-            // ==================== Logs API ====================
             window.__auraAppendLog = function (msg) {
                 const line = document.createElement('div');
                 line.className = 'log-line';
                 line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
                 debugLog.appendChild(line);
                 debugLog.scrollTop = debugLog.scrollHeight;
-                while (debugLog.children.length > 60) {
-                    debugLog.removeChild(debugLog.firstChild);
-                }
+                while (debugLog.children.length > 60) debugLog.removeChild(debugLog.firstChild);
             };
 
-            function appendLocalLog(msg) {
-                window.__auraAppendLog(msg);
-            }
+            function appendLocalLog(msg) { window.__auraAppendLog(msg); }
 
-            // ==================== Live Web Studio Push (from Kotlin) ====================
             window.__auraPushWebsite = function (html) {
                 try {
                     currentSavedHtml = html;
@@ -1043,12 +1114,9 @@
                     void studioBanner.offsetWidth;
                     studioBanner.classList.add('visible');
                     appendLocalLog('[Studio] Website updated (' + html.length + ' chars)');
-                } catch (e) {
-                    appendLocalLog('[Studio] push error: ' + e.message);
-                }
+                } catch (e) { appendLocalLog('[Studio] push error: ' + e.message); }
             };
 
-            // ==================== Load Website on Start ====================
             function loadSavedWebsite() {
                 try {
                     if (window.AndroidBridge && window.AndroidBridge.load_website_html) {
@@ -1069,7 +1137,6 @@
                 }
             }
 
-            // ==================== Studio Toolbar ====================
             previewToggleBtn.addEventListener('click', function () {
                 const mobile = studioFrame.classList.toggle('mobile-preview');
                 previewToggleBtn.textContent = mobile ? 'Desktop' : 'Mobile';
@@ -1083,21 +1150,15 @@
                 try {
                     if (window.AndroidBridge && window.AndroidBridge.downloadHtmlFile) {
                         const html = currentSavedHtml || studioCodeView.textContent || '';
-                        if (!html) {
-                            appendLocalLog('[Studio] Nothing to download');
-                            return;
-                        }
+                        if (!html) { appendLocalLog('[Studio] Nothing to download'); return; }
                         const result = window.AndroidBridge.downloadHtmlFile(html);
                         appendLocalLog('[Studio] Download: ' + result);
                         setStatus('Website downloaded to Downloads!', true);
                         setTimeout(function () { setStatus('Ready', false); }, 2000);
                     }
-                } catch (e) {
-                    appendLocalLog('[Studio] download error: ' + e.message);
-                }
+                } catch (e) { appendLocalLog('[Studio] download error: ' + e.message); }
             });
 
-            // ==================== Reset Button ====================
             resetHtmlBtn.addEventListener('click', function () {
                 try {
                     currentSavedHtml = '';
@@ -1109,52 +1170,37 @@
                     appendLocalLog('[Studio] Website reset to placeholder');
                     setStatus('Website reset', true);
                     setTimeout(function () { setStatus('Ready', false); }, 1800);
-                } catch (e) {
-                    appendLocalLog('[Studio] reset error: ' + e.message);
-                }
+                } catch (e) { appendLocalLog('[Studio] reset error: ' + e.message); }
             });
 
             studioMenuBtn.addEventListener('click', openDrawer);
 
-            // ==================== Drawer Events ====================
             hamburgerBtn.addEventListener('click', openDrawer);
             drawerOverlay.addEventListener('click', closeDrawer);
 
             drawerVoice.addEventListener('click', function () { showView('voice'); });
             drawerStudio.addEventListener('click', function () { showView('studio'); });
+            drawerSkills.addEventListener('click', function () { showView('skills'); });
             drawerSettings.addEventListener('click', function () {
                 closeDrawer();
                 modalOverlay.classList.add('visible');
             });
 
-            // ==================== Modal Open/Close ====================
-            modalClose.addEventListener('click', function () {
-                modalOverlay.classList.remove('visible');
-            });
-
+            modalClose.addEventListener('click', function () { modalOverlay.classList.remove('visible'); });
             modalOverlay.addEventListener('click', function (e) {
-                if (e.target === modalOverlay) {
-                    modalOverlay.classList.remove('visible');
-                }
+                if (e.target === modalOverlay) modalOverlay.classList.remove('visible');
             });
 
-            // ==================== Eye Toggle ====================
             document.querySelectorAll('.eye-btn').forEach(function (btn) {
                 btn.addEventListener('click', function () {
                     const targetId = btn.getAttribute('data-target');
                     const input = document.getElementById(targetId);
                     if (!input) return;
-                    if (input.type === 'password') {
-                        input.type = 'text';
-                        btn.classList.add('active');
-                    } else {
-                        input.type = 'password';
-                        btn.classList.remove('active');
-                    }
+                    if (input.type === 'password') { input.type = 'text'; btn.classList.add('active'); }
+                    else { input.type = 'password'; btn.classList.remove('active'); }
                 });
             });
 
-            // ==================== Save Keys ====================
             document.querySelectorAll('.save-key-btn').forEach(function (btn) {
                 btn.addEventListener('click', function () {
                     const keyType = btn.getAttribute('data-key');
@@ -1167,39 +1213,26 @@
                         if (window.AndroidBridge && window.AndroidBridge.save_key) {
                             window.AndroidBridge.save_key(keyType, value);
                         }
-                    } catch (e) {
-                        console.error('save_key error:', e);
-                    }
+                    } catch (e) { console.error('save_key error:', e); }
 
                     btn.textContent = 'Saved!';
                     btn.classList.add('saved');
-                    setTimeout(function () {
-                        btn.textContent = 'Save';
-                        btn.classList.remove('saved');
-                    }, 1200);
+                    setTimeout(function () { btn.textContent = 'Save'; btn.classList.remove('saved'); }, 1200);
                 });
             });
 
-            // ==================== Test Tap / Logs ====================
             testTapBtn.addEventListener('click', function () {
                 appendLocalLog('[UI] Test Tap pressed');
                 try {
                     if (window.AndroidBridge && window.AndroidBridge.testTap) {
                         const res = window.AndroidBridge.testTap();
                         appendLocalLog('[UI] testTap() -> ' + res);
-                    } else {
-                        appendLocalLog('[UI] AndroidBridge.testTap not available');
                     }
-                } catch (e) {
-                    appendLocalLog('[UI] testTap error: ' + e.message);
-                }
+                } catch (e) { appendLocalLog('[UI] testTap error: ' + e.message); }
             });
 
-            logsBtn.addEventListener('click', function () {
-                debugLog.classList.toggle('visible');
-            });
+            logsBtn.addEventListener('click', function () { debugLog.classList.toggle('visible'); });
 
-            // ==================== Load Keys ====================
             function loadKeys() {
                 try {
                     if (window.AndroidBridge && window.AndroidBridge.load_all_keys) {
@@ -1208,12 +1241,142 @@
                         if (keys.brain) brainKeyInput.value = keys.brain;
                         if (keys.backup) backupKeyInput.value = keys.backup;
                     }
+                } catch (e) { console.error('loadKeys error:', e); }
+            }
+
+            // ==================== Teach Skills ====================
+
+            function refreshSkillsList() {
+                try {
+                    if (!window.AndroidBridge || !window.AndroidBridge.list_skills) {
+                        renderSkillsList([]);
+                        return;
+                    }
+                    const raw = window.AndroidBridge.list_skills();
+                    const arr = raw ? JSON.parse(raw) : [];
+                    renderSkillsList(arr);
                 } catch (e) {
-                    console.error('loadKeys error:', e);
+                    appendLocalLog('[Skills] refresh error: ' + e.message);
+                    renderSkillsList([]);
                 }
             }
 
-            // ==================== Start / Stop ====================
+            function renderSkillsList(skills) {
+                skillsList.innerHTML = '';
+                if (!skills || skills.length === 0) {
+                    const empty = document.createElement('div');
+                    empty.className = 'skills-empty';
+                    empty.textContent = 'No skills yet. Tap + to record your first skill.';
+                    skillsList.appendChild(empty);
+                    return;
+                }
+
+                skills.forEach(function (skill) {
+                    const card = document.createElement('div');
+                    card.className = 'skill-card';
+
+                    const info = document.createElement('div');
+                    info.className = 'skill-info';
+
+                    const nameEl = document.createElement('div');
+                    nameEl.className = 'skill-name';
+                    nameEl.textContent = skill.name || 'Unnamed';
+
+                    const meta = document.createElement('div');
+                    meta.className = 'skill-meta';
+
+                    const appEl = document.createElement('span');
+                    appEl.textContent = skill.targetPackage || 'unknown app';
+
+                    const badge = document.createElement('span');
+                    badge.className = 'step-badge';
+                    badge.textContent = (skill.steps ? skill.steps.length : 0) + ' steps';
+
+                    meta.appendChild(appEl);
+                    meta.appendChild(badge);
+                    info.appendChild(nameEl);
+                    info.appendChild(meta);
+
+                    const playBtn = document.createElement('button');
+                    playBtn.className = 'skill-action-btn play';
+                    playBtn.setAttribute('aria-label', 'Play');
+                    playBtn.innerHTML = '<svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+                    playBtn.addEventListener('click', function () {
+                        try {
+                            if (window.AndroidBridge && window.AndroidBridge.play_skill) {
+                                window.AndroidBridge.play_skill(skill.id, '');
+                            }
+                        } catch (e) { appendLocalLog('[Skills] play error: ' + e.message); }
+                    });
+
+                    const editBtn = document.createElement('button');
+                    editBtn.className = 'skill-action-btn';
+                    editBtn.setAttribute('aria-label', 'Rename');
+                    editBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+                    editBtn.addEventListener('click', function () {
+                        promptMode = 'rename';
+                        renamingSkillId = skill.id;
+                        promptTitle.textContent = 'Rename Skill';
+                        promptInput.value = skill.name || '';
+                        promptOverlay.classList.add('visible');
+                    });
+
+                    const delBtn = document.createElement('button');
+                    delBtn.className = 'skill-action-btn delete';
+                    delBtn.setAttribute('aria-label', 'Delete');
+                    delBtn.innerHTML = '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+                    delBtn.addEventListener('click', function () {
+                        try {
+                            if (window.AndroidBridge && window.AndroidBridge.delete_skill) {
+                                window.AndroidBridge.delete_skill(skill.id);
+                                refreshSkillsList();
+                            }
+                        } catch (e) { appendLocalLog('[Skills] delete error: ' + e.message); }
+                    });
+
+                    card.appendChild(info);
+                    card.appendChild(playBtn);
+                    card.appendChild(editBtn);
+                    card.appendChild(delBtn);
+                    skillsList.appendChild(card);
+                });
+            }
+
+            addSkillBtn.addEventListener('click', function () {
+                promptMode = 'add';
+                renamingSkillId = '';
+                promptTitle.textContent = 'Enter Skill Name';
+                promptInput.value = '';
+                promptOverlay.classList.add('visible');
+            });
+
+            promptClose.addEventListener('click', function () { promptOverlay.classList.remove('visible'); });
+            promptCancel.addEventListener('click', function () { promptOverlay.classList.remove('visible'); });
+            promptOverlay.addEventListener('click', function (e) {
+                if (e.target === promptOverlay) promptOverlay.classList.remove('visible');
+            });
+
+            promptContinue.addEventListener('click', function () {
+                const val = promptInput.value.trim();
+                if (!val) return;
+
+                if (promptMode === 'add') {
+                    try {
+                        if (window.AndroidBridge && window.AndroidBridge.start_teach_skill) {
+                            window.AndroidBridge.start_teach_skill(val);
+                        }
+                    } catch (e) { appendLocalLog('[Skills] start_teach_skill error: ' + e.message); }
+                } else if (promptMode === 'rename') {
+                    try {
+                        if (window.AndroidBridge && window.AndroidBridge.rename_skill) {
+                            window.AndroidBridge.rename_skill(renamingSkillId, val);
+                            refreshSkillsList();
+                        }
+                    } catch (e) { appendLocalLog('[Skills] rename error: ' + e.message); }
+                }
+                promptOverlay.classList.remove('visible');
+            });
+
             function startAssistant() {
                 const voiceKey = voiceKeyInput.value.trim();
                 if (!voiceKey) {
@@ -1232,9 +1395,7 @@
                         window.AndroidBridge.start_assistant(voiceKey);
                         appendLocalLog('[UI] Service start requested');
                     }
-                } catch (e) {
-                    appendLocalLog('[UI] start error: ' + e.message);
-                }
+                } catch (e) { appendLocalLog('[UI] start error: ' + e.message); }
 
                 setTimeout(function () {
                     if (isRunning) {
@@ -1249,9 +1410,7 @@
                     if (window.AndroidBridge && window.AndroidBridge.stop_assistant) {
                         window.AndroidBridge.stop_assistant();
                     }
-                } catch (e) {
-                    appendLocalLog('[UI] stop error: ' + e.message);
-                }
+                } catch (e) { appendLocalLog('[UI] stop error: ' + e.message); }
                 setButtonState(false);
                 setOrbState('idle');
                 setDot('');
@@ -1266,7 +1425,6 @@
                 if (isRunning) stopAssistant(); else startAssistant();
             });
 
-            // ==================== Init ====================
             loadKeys();
             loadSavedWebsite();
             setOrbState('idle');
@@ -1274,4 +1432,4 @@
         })();
     </script>
 </body>
-</html>
+    </html>
