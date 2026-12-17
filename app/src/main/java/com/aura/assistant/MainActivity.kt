@@ -22,6 +22,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
@@ -29,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var logReceiver: BroadcastReceiver? = null
     private var websiteUpdateReceiver: BroadcastReceiver? = null
+    private var skillSavedReceiver: BroadcastReceiver? = null
 
     private val REQUIRED_PERMISSIONS = arrayOf(
         Manifest.permission.RECORD_AUDIO,
@@ -60,6 +62,7 @@ class MainActivity : AppCompatActivity() {
 
         registerLogReceiver()
         registerWebsiteUpdateReceiver()
+        registerSkillSavedReceiver()
         requestPermissionsIfNeeded()
         requestNotificationPermissionIfNeeded()
     }
@@ -102,6 +105,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun registerSkillSavedReceiver() {
+        skillSavedReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == AuraAccessibilityService.ACTION_SKILL_SAVED) {
+                    pushLogToUi("[Skills] Saved — refreshing list")
+                    webView.post {
+                        webView.evaluateJavascript(
+                            "window.__auraRefreshSkills && window.__auraRefreshSkills();",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter(AuraAccessibilityService.ACTION_SKILL_SAVED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(skillSavedReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(skillSavedReceiver, filter)
+        }
+    }
+
     private fun pushLogToUi(msg: String) {
         val escaped = msg
             .replace("\\", "\\\\")
@@ -128,8 +154,10 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         try { logReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         try { websiteUpdateReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
+        try { skillSavedReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         logReceiver = null
         websiteUpdateReceiver = null
+        skillSavedReceiver = null
         super.onDestroy()
     }
 
@@ -165,18 +193,12 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == PERMISSION_REQUEST_CODE) {
             val denied = grantResults.any { it != PackageManager.PERMISSION_GRANTED }
             if (denied) {
-                Toast.makeText(
-                    this,
-                    "Microphone and camera permissions are required.",
-                    Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(this, "Microphone and camera permissions are required.", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     inner class AndroidBridge {
-
-        // ==================== 3-Key Management ====================
 
         @JavascriptInterface
         fun save_key(keyType: String, value: String) {
@@ -211,8 +233,6 @@ class MainActivity : AppCompatActivity() {
             }
             return prefs.getString(prefKey, "") ?: ""
         }
-
-        // ==================== Website Storage ====================
 
         @JavascriptInterface
         fun load_website_html(): String {
@@ -254,8 +274,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // ==================== Assistant Control ====================
-
         @JavascriptInterface
         fun start_assistant(apiKey: String): String {
             getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
@@ -287,8 +305,6 @@ class MainActivity : AppCompatActivity() {
             return VoiceAssistantService.isRunning
         }
 
-        // ==================== Test Tap ====================
-
         @JavascriptInterface
         fun testTap(): String {
             if (!AuraAccessibilityService.isRunning()) {
@@ -305,12 +321,100 @@ class MainActivity : AppCompatActivity() {
             return "test_tap_scheduled"
         }
 
+        // ==================== Teach Skills Bridge ====================
+
+        @JavascriptInterface
+        fun list_skills(): String {
+            val prefs = getSharedPreferences("AuraSkills", Context.MODE_PRIVATE)
+            val raw = prefs.getString("skills_json", "[]") ?: "[]"
+            return raw
+        }
+
+        @JavascriptInterface
+        fun rename_skill(skillId: String, newName: String) {
+            if (skillId.isBlank() || newName.isBlank()) return
+            val prefs = getSharedPreferences("AuraSkills", Context.MODE_PRIVATE)
+            val raw = prefs.getString("skills_json", "[]") ?: "[]"
+            try {
+                val arr = JSONArray(raw)
+                val updated = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    if (obj.optString("id") == skillId) {
+                        obj.put("name", newName)
+                    }
+                    updated.put(obj)
+                }
+                prefs.edit().putString("skills_json", updated.toString()).apply()
+            } catch (e: Exception) {
+                pushLogToUi("[Skills] rename error: ${e.message}")
+            }
+        }
+
+        @JavascriptInterface
+        fun delete_skill(skillId: String) {
+            if (skillId.isBlank()) return
+            val prefs = getSharedPreferences("AuraSkills", Context.MODE_PRIVATE)
+            val raw = prefs.getString("skills_json", "[]") ?: "[]"
+            try {
+                val arr = JSONArray(raw)
+                val updated = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    if (obj.optString("id") != skillId) {
+                        updated.put(obj)
+                    }
+                }
+                prefs.edit().putString("skills_json", updated.toString()).apply()
+            } catch (e: Exception) {
+                pushLogToUi("[Skills] delete error: ${e.message}")
+            }
+        }
+
+        @JavascriptInterface
+        fun start_teach_skill(skillName: String): String {
+            if (skillName.isBlank()) return "empty_name"
+            if (!AuraAccessibilityService.isRunning()) {
+                pushLogToUi("[Skills] Accessibility service not running")
+                return "accessibility_not_enabled"
+            }
+            if (!Settings.canDrawOverlays(this@MainActivity)) {
+                pushLogToUi("[Skills] Overlay permission required")
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                startActivity(intent)
+                return "overlay_permission_required"
+            }
+            try {
+                // Pause Gemini mic if running and start floating recorder
+                val skillId = "skill_" + System.currentTimeMillis()
+                AuraAccessibilityService.startSkillRecording(skillId, skillName)
+                // Send user to Home Screen so they can navigate to target app
+                val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(homeIntent)
+                return "recorder_started"
+            } catch (e: Exception) {
+                pushLogToUi("[Skills] start error: ${e.message}")
+                return "error:${e.message}"
+            }
+        }
+
+        @JavascriptInterface
+        fun play_skill(skillId: String, customText: String): String {
+            if (skillId.isBlank()) return "empty_id"
+            if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
+            return AuraAccessibilityService.replaySkillById(skillId, customText)
+        }
+
         // ==================== Permission Helpers ====================
 
         @JavascriptInterface
-        fun has_overlay_permission(): Boolean {
-            return Settings.canDrawOverlays(this@MainActivity)
-        }
+        fun has_overlay_permission(): Boolean = Settings.canDrawOverlays(this@MainActivity)
 
         @JavascriptInterface
         fun request_overlay_permission(): String {
@@ -318,9 +422,7 @@ class MainActivity : AppCompatActivity() {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:$packageName")
-                ).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                 startActivity(intent)
                 return "settings_opened"
             }
@@ -328,9 +430,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun has_accessibility_permission(): Boolean {
-            return AuraAccessibilityService.isRunning()
-        }
+        fun has_accessibility_permission(): Boolean = AuraAccessibilityService.isRunning()
 
         @JavascriptInterface
         fun request_accessibility_permission(): String {
