@@ -326,8 +326,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun list_skills(): String {
             val prefs = getSharedPreferences("AuraSkills", Context.MODE_PRIVATE)
-            val raw = prefs.getString("skills_json", "[]") ?: "[]"
-            return raw
+            return prefs.getString("skills_json", "[]") ?: "[]"
         }
 
         @JavascriptInterface
@@ -388,10 +387,8 @@ class MainActivity : AppCompatActivity() {
                 return "overlay_permission_required"
             }
             try {
-                // Pause Gemini mic if running and start floating recorder
                 val skillId = "skill_" + System.currentTimeMillis()
                 AuraAccessibilityService.startSkillRecording(skillId, skillName)
-                // Send user to Home Screen so they can navigate to target app
                 val homeIntent = Intent(Intent.ACTION_MAIN).apply {
                     addCategory(Intent.CATEGORY_HOME)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -405,10 +402,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun play_skill(skillId: String, customText: String): String {
+        fun play_skill(skillId: String, replacementText: String): String {
             if (skillId.isBlank()) return "empty_id"
             if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
-            return AuraAccessibilityService.replaySkillById(skillId, customText)
+            return AuraAccessibilityService.replaySkillById(skillId, replacementText)
         }
 
         // ==================== Permission Helpers ====================
