@@ -160,13 +160,14 @@ class AuraAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // ==================== Recording State ====================
+    // Recording state
     private var isRecording = false
     private var pendingSkillId: String = ""
     private var pendingSkillName: String = ""
     private var currentTargetPackage: String = ""
     private val recordedSteps = mutableListOf<JSONObject>()
     private var lastStepTimeMs: Long = 0L
+    private var lastOverlayUpdateMs: Long = 0L
 
     // Overlay UI
     private var windowManager: WindowManager? = null
@@ -190,6 +191,8 @@ class AuraAccessibilityService : AccessibilityService() {
         serviceInfo = info
         uiLog("Accessibility Service Connected")
     }
+
+    // ==================== Lightweight Event Handler ====================
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!isRecording) return
@@ -224,7 +227,7 @@ class AuraAccessibilityService : AccessibilityService() {
                         put("delayMs", delayMs)
                     }
                     recordedSteps.add(step)
-                    refreshOverlayRecCount()
+                    throttledRefreshOverlayCount()
                     uiLog("Recorded tap: \"$label\" (${cx.toInt()}, ${cy.toInt()})")
                     source.recycle()
                 }
@@ -252,13 +255,22 @@ class AuraAccessibilityService : AccessibilityService() {
                         put("delayMs", delayMs)
                     }
                     recordedSteps.add(step)
-                    refreshOverlayRecCount()
+                    throttledRefreshOverlayCount()
                     uiLog("Recorded text: \"$text\"")
                     source.recycle()
                 }
             }
         } catch (e: Exception) {
             uiLog("Event error: ${e.message}")
+        }
+    }
+
+    private fun throttledRefreshOverlayCount() {
+        val now = System.currentTimeMillis()
+        if (now - lastOverlayUpdateMs < 300L) return
+        lastOverlayUpdateMs = now
+        mainHandler.post {
+            statusLabel?.text = "Rec (${recordedSteps.size})"
         }
     }
 
@@ -284,7 +296,7 @@ class AuraAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {}
     }
 
-    // ==================== Teach Skills: Floating Pill ====================
+    // ==================== Teach Skills: Corner Floating Pill ====================
 
     private fun beginSkillRecording(skillId: String, skillName: String): Boolean {
         pendingSkillId = skillId
@@ -292,6 +304,7 @@ class AuraAccessibilityService : AccessibilityService() {
         currentTargetPackage = ""
         recordedSteps.clear()
         lastStepTimeMs = 0L
+        lastOverlayUpdateMs = 0L
         isRecording = false
 
         return try {
@@ -367,6 +380,7 @@ class AuraAccessibilityService : AccessibilityService() {
         root.addView(startBtn)
         root.addView(cancel)
 
+        // Pin overlay to TOP-RIGHT corner so it never overlaps target app buttons (like WhatsApp)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -378,9 +392,9 @@ class AuraAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = 0
-            y = 120
+            gravity = Gravity.TOP or Gravity.END
+            x = 20
+            y = 80
         }
         overlayParams = params
 
@@ -400,8 +414,9 @@ class AuraAccessibilityService : AccessibilityService() {
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        params.x = initialX + (event.rawX - touchX).toInt()
-                        params.y = initialY + (event.rawY - touchY).toInt()
+                        // Dragging updates x (from right edge) and y
+                        params.x = (initialX - (event.rawX - touchX)).toInt().coerceAtLeast(0)
+                        params.y = (initialY + (event.rawY - touchY)).toInt().coerceAtLeast(0)
                         windowManager?.updateViewLayout(root, params)
                         return true
                     }
@@ -412,7 +427,7 @@ class AuraAccessibilityService : AccessibilityService() {
 
         overlayView = root
         windowManager?.addView(root, params)
-        uiLog("Recorder overlay visible for $skillName")
+        uiLog("Recorder overlay pinned top-right for $skillName")
     }
 
     private fun removeRecorderOverlay() {
@@ -430,23 +445,18 @@ class AuraAccessibilityService : AccessibilityService() {
         isRecording = true
         recordedSteps.clear()
         lastStepTimeMs = 0L
+        lastOverlayUpdateMs = 0L
         currentTargetPackage = rootInActiveWindow?.packageName?.toString()
             ?: getActivePackageName()
             ?: ""
 
-        uiLog("Recording started, targetPackage=$currentTargetPackage")
+        uiLog("Recording started (touch-only, no mic), targetPackage=$currentTargetPackage")
 
         statusLabel?.text = "Rec (0)"
         startStopBtn?.text = "Stop & Save"
         (startStopBtn?.background as? GradientDrawable)?.setColor(Color.parseColor("#DC2626"))
         startStopBtn?.setOnClickListener {
             stopRecordingAndSave()
-        }
-    }
-
-    private fun refreshOverlayRecCount() {
-        mainHandler.post {
-            statusLabel?.text = "Rec (${recordedSteps.size})"
         }
     }
 
@@ -688,17 +698,14 @@ class AuraAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return false
         val maxTop = (screenH() * 0.25f).toInt()
         val node = findTopEditText(root, maxTop) ?: return false
-
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-
         setClipboard(text)
         val pasteArgs = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         val pasted = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
         if (!pasted) node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, pasteArgs)
-
         node.recycle()
         uiLog("Pasted into search: $text (paste=$pasted)")
         return true
@@ -709,7 +716,6 @@ class AuraAccessibilityService : AccessibilityService() {
         var heading = findHeadingNode(root, "chats")
         if (heading == null) heading = findHeadingNode(root, "people")
         if (heading == null) heading = findHeadingNode(root, "contacts")
-
         if (heading != null) {
             val rect = Rect()
             heading.getBoundsInScreen(rect)
@@ -740,10 +746,8 @@ class AuraAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return false
         val minTop = (screenH() * 0.5f).toInt()
         val node = findLowestEditText(root, minTop) ?: return false
-
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-
         setClipboard(text)
         val pasted = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
         if (!pasted) {
@@ -777,7 +781,6 @@ class AuraAccessibilityService : AccessibilityService() {
     ): Int {
         if (node == null) return startId
         if (map.size >= maxNodes) return startId
-
         val rect = Rect()
         node.getBoundsInScreen(rect)
         val w = rect.width()
@@ -793,9 +796,7 @@ class AuraAccessibilityService : AccessibilityService() {
         val isClickable = node.isClickable
         val isVisible = node.isVisibleToUser
         val shouldInclude = isVisible && w > 20 && h > 20 && (label.isNotBlank() || isClickable || isEditable)
-
         var currentId = startId
-
         if (shouldInclude && map.size < maxNodes) {
             val id = currentId
             currentId++
@@ -810,7 +811,6 @@ class AuraAccessibilityService : AccessibilityService() {
                 .append(" | Pos: (").append(rect.centerX()).append(", ").append(rect.centerY()).append(")")
                 .append("\n")
         }
-
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             currentId = collectNodes(child, map, sb, currentId, maxNodes)
@@ -882,8 +882,6 @@ class AuraAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {}
     }
 
-    // ==================== Scroll (reduced to ~25% distance) ====================
-
     private fun performScroll(direction: String): Boolean {
         val width = screenW()
         val height = screenH()
@@ -892,14 +890,8 @@ class AuraAccessibilityService : AccessibilityService() {
         val startY: Float
         val endY: Float
         when (direction.lowercase().trim()) {
-            "down" -> {
-                startY = height * 0.62f
-                endY = height * 0.37f
-            }
-            "up" -> {
-                startY = height * 0.38f
-                endY = height * 0.63f
-            }
+            "down" -> { startY = height * 0.62f; endY = height * 0.37f }
+            "up" -> { startY = height * 0.38f; endY = height * 0.63f }
             else -> return false
         }
         path.moveTo(centerX, startY)
