@@ -5,10 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -76,7 +74,7 @@ class VoiceAssistantService : Service() {
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
 
         const val SYSTEM_INSTRUCTION =
-            "You are Aura, a friendly, intelligent female AI personal assistant from Pakistan, built as the Android app com.aura.assistant. Never call yourself any other name—always refer to yourself as Aura. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp, website, skill). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main Aura hoon, sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam. When you receive [SPEAK_NOW] followed by text, speak that text aloud naturally in Urdu. When the user says 'Apni app kholo', 'Aura kholo', or 'Wapas app mein aao', call open_app with app_name='aura' to bring Aura back to the foreground. When the user asks to create or update a website, call update_website(instructions, use_screen_inspiration). STRICT RULE: Set use_screen_inspiration = false by default! ONLY set use_screen_inspiration = true if the user explicitly asks to copy a design from the current screen, Google, or Pinterest. This tool returns immediately—keep chatting warmly with the user while the website compiles in the background. When you receive [WEBSITE_DONE] followed by instructions, reply with ONE short crisp sentence in natural Pakistani Urdu confirming the website has been updated. SKILLS: The user can teach you custom skills (workflows). When the user asks to run a taught skill by name (e.g. 'run InShot Photo Edit', 'InShot pe image banao'), call run_taught_skill(skill_name, custom_text) with the skill name and any custom text they want typed into the app."
+            "You are Aura, a friendly, intelligent female AI personal assistant from Pakistan, built as the Android app com.aura.assistant. Never call yourself any other name—always refer to yourself as Aura. Speak naturally in conversational Pakistani Urdu (everyday spoken Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp, website, skill, status). Keep your tone polite, warm, natural, and concise—never robotic or overly formal Hindi. Immediately execute device tools when asked and confirm briefly in natural Pakistani Urdu. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [START_GREETING], speak first and say: 'Assalamualaikum, main Aura hoon, sun rahi hoon. Bataiye aaj kya kaam hai?' Do NOT say Waalaikum Assalam. When you receive [SPEAK_NOW] followed by text, speak that text aloud naturally in Urdu. When the user says 'Apni app kholo', 'Aura kholo', or 'Wapas app mein aao', call open_app with app_name='aura' to bring Aura back to the foreground. When the user asks to create or update a website, call update_website(instructions, use_screen_inspiration). STRICT RULE: Set use_screen_inspiration = false by default! ONLY set use_screen_inspiration = true if the user explicitly asks to copy a design from the current screen, Google, or Pinterest. This tool returns immediately—keep chatting warmly with the user while the website compiles in the background. When you receive [WEBSITE_DONE] followed by instructions, reply with ONE short crisp sentence in natural Pakistani Urdu confirming the website has been updated. SKILLS: The user can teach you custom skills (workflows). When the user asks to run a taught skill by name (e.g. 'run WhatsApp Status', 'WhatsApp par status lagao aur Alhamdulillah likho'), call run_taught_skill(skill_name, replacement_text). If the user mentions specific text to write, pass it as replacement_text so it overrides the recorded text step."
 
         @Volatile
         var isRunning: Boolean = false
@@ -95,11 +93,6 @@ class VoiceAssistantService : Service() {
     @Volatile
     private var isSocketConnected: Boolean = false
 
-    @Volatile
-    private var isMicPausedForRecording: Boolean = false
-
-    private var recordingStateReceiver: BroadcastReceiver? = null
-
     private lateinit var cameraManager: CameraManager
     private lateinit var audioManager: AudioManager
 
@@ -116,26 +109,6 @@ class VoiceAssistantService : Service() {
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         createNotificationChannel()
         acquireWakeLock()
-        registerRecordingStateReceiver()
-    }
-
-    private fun registerRecordingStateReceiver() {
-        recordingStateReceiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == AuraAccessibilityService.ACTION_RECORDING_STATE) {
-                    val recording = intent.getBooleanExtra(AuraAccessibilityService.EXTRA_RECORDING, false)
-                    isMicPausedForRecording = recording
-                    sendUiLog("[Voice] Mic ${if (recording) "paused" else "resumed"} for skill recording")
-                }
-            }
-        }
-        val filter = IntentFilter(AuraAccessibilityService.ACTION_RECORDING_STATE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(recordingStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(recordingStateReceiver, filter)
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -321,17 +294,17 @@ class VoiceAssistantService : Service() {
 
         declarations.put(JSONObject().apply {
             put("name", "run_taught_skill")
-            put("description", "Run a user-taught skill (recorded workflow) by name. Optionally provide custom_text to replace any recorded text step with the user's spoken text.")
+            put("description", "Run a user-taught skill (recorded workflow) by name. If the user mentions specific text to type, pass it as replacement_text so it overrides the recorded text step.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
                     put("skill_name", JSONObject().apply {
                         put("type", "STRING")
-                        put("description", "Name of the saved skill to run (e.g. 'InShot Photo Edit')")
+                        put("description", "Name of the saved skill (e.g. 'WhatsApp Status')")
                     })
-                    put("custom_text", JSONObject().apply {
+                    put("replacement_text", JSONObject().apply {
                         put("type", "STRING")
-                        put("description", "Optional custom text to replace recorded text steps")
+                        put("description", "Optional replacement text for recorded text steps")
                     })
                 })
                 put("required", JSONArray().put("skill_name"))
@@ -658,29 +631,25 @@ class VoiceAssistantService : Service() {
             val record = audioRecord ?: return@launch
             val buffer = ShortArray(2048)
             while (isSetupComplete && isRunning) {
-                if (!isMicPausedForRecording) {
-                    val read = record.read(buffer, 0, buffer.size)
-                    if (read > 0 && isSocketConnected) {
-                        val bytes = ShortArray(read).also { System.arraycopy(buffer, 0, it, 0, read) }
-                        val byteArray = ByteArray(bytes.size * 2)
-                        for (i in bytes.indices) {
-                            val v = bytes[i].toInt()
-                            byteArray[i * 2] = (v and 0xFF).toByte()
-                            byteArray[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
-                        }
-                        val base64 = Base64.getEncoder().encodeToString(byteArray)
-                        val msg = JSONObject().apply {
-                            put("realtimeInput", JSONObject().apply {
-                                put("audio", JSONObject().apply {
-                                    put("data", base64)
-                                    put("mimeType", "audio/pcm;rate=16000")
-                                })
-                            })
-                        }
-                        sendSocketMessage(msg.toString())
+                val read = record.read(buffer, 0, buffer.size)
+                if (read > 0 && isSocketConnected) {
+                    val bytes = ShortArray(read).also { System.arraycopy(buffer, 0, it, 0, read) }
+                    val byteArray = ByteArray(bytes.size * 2)
+                    for (i in bytes.indices) {
+                        val v = bytes[i].toInt()
+                        byteArray[i * 2] = (v and 0xFF).toByte()
+                        byteArray[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
                     }
-                } else {
-                    delay(200)
+                    val base64 = Base64.getEncoder().encodeToString(byteArray)
+                    val msg = JSONObject().apply {
+                        put("realtimeInput", JSONObject().apply {
+                            put("audio", JSONObject().apply {
+                                put("data", base64)
+                                put("mimeType", "audio/pcm;rate=16000")
+                            })
+                        })
+                    }
+                    sendSocketMessage(msg.toString())
                 }
             }
         }
@@ -730,7 +699,7 @@ class VoiceAssistantService : Service() {
             "open_app" -> openApp(args.optString("app_name", ""))
             "run_taught_skill" -> runTaughtSkill(
                 args.optString("skill_name", ""),
-                args.optString("custom_text", "")
+                args.optString("replacement_text", "")
             )
             "send_whatsapp_message" -> sendWhatsAppMessage(
                 args.optString("app_type", "whatsapp"),
@@ -762,11 +731,10 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    private fun runTaughtSkill(skillName: String, customText: String): String {
+    private fun runTaughtSkill(skillName: String, replacementText: String): String {
         if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
         if (skillName.isBlank()) return "empty_skill_name"
-        val result = AuraAccessibilityService.replaySkillByName(skillName, customText)
-        return result
+        return AuraAccessibilityService.replaySkillByName(skillName, replacementText)
     }
 
     private fun updateWebsite(instructions: String, useScreenInspiration: Boolean): String {
@@ -1466,8 +1434,6 @@ STRICT RULES:
     override fun onDestroy() {
         isRunning = false
         isSocketConnected = false
-        try { recordingStateReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
-        recordingStateReceiver = null
         try { echoCanceler?.release() } catch (_: Exception) {}
         try { audioRecord?.release() } catch (_: Exception) {}
         try { audioTrack?.release() } catch (_: Exception) {}
