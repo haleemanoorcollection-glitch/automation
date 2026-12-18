@@ -17,9 +17,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.view.Display
 import android.view.Gravity
@@ -42,8 +39,6 @@ class AuraAccessibilityService : AccessibilityService() {
         const val ACTION_LOG = "com.aura.assistant.ACTION_UI_LOG"
         const val EXTRA_LOG_MSG = "log_msg"
         const val ACTION_SKILL_SAVED = "com.aura.assistant.ACTION_SKILL_SAVED"
-        const val ACTION_RECORDING_STATE = "com.aura.assistant.ACTION_RECORDING_STATE"
-        const val EXTRA_RECORDING = "recording"
         const val PREFS_SKILLS = "AuraSkills"
         const val KEY_SKILLS_JSON = "skills_json"
 
@@ -146,18 +141,16 @@ class AuraAccessibilityService : AccessibilityService() {
             return instance?.takeScreenshotBase64()
         }
 
-        // ==================== Teach Skills Bridge ====================
-
         fun startSkillRecording(skillId: String, skillName: String): Boolean {
             return instance?.beginSkillRecording(skillId, skillName) ?: false
         }
 
-        fun replaySkillById(skillId: String, customText: String): String {
-            return instance?.runSkillReplayById(skillId, customText) ?: "not_available"
+        fun replaySkillById(skillId: String, replacementText: String): String {
+            return instance?.runSkillReplayById(skillId, replacementText) ?: "not_available"
         }
 
-        fun replaySkillByName(skillName: String, customText: String): String {
-            return instance?.runSkillReplayByName(skillName, customText) ?: "not_available"
+        fun replaySkillByName(skillName: String, replacementText: String): String {
+            return instance?.runSkillReplayByName(skillName, replacementText) ?: "not_available"
         }
 
         fun isRecordingActive(): Boolean {
@@ -172,7 +165,7 @@ class AuraAccessibilityService : AccessibilityService() {
     private var pendingSkillId: String = ""
     private var pendingSkillName: String = ""
     private var currentTargetPackage: String = ""
-    private var recordedSteps = mutableListOf<JSONObject>()
+    private val recordedSteps = mutableListOf<JSONObject>()
     private var lastStepTimeMs: Long = 0L
 
     // Overlay UI
@@ -182,11 +175,6 @@ class AuraAccessibilityService : AccessibilityService() {
     private var statusLabel: TextView? = null
     private var startStopBtn: Button? = null
     private var cancelBtn: Button? = null
-
-    // Voice tagging via SpeechRecognizer
-    private var speechRecognizer: SpeechRecognizer? = null
-    private var lastVoiceNote: String = ""
-    private var speechLoopRunning = false
 
     // Replay state
     private var isReplaying = false
@@ -207,7 +195,6 @@ class AuraAccessibilityService : AccessibilityService() {
         if (!isRecording) return
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
-        // Ignore our own app events to avoid junk
         if (pkg == packageName) return
 
         try {
@@ -229,18 +216,16 @@ class AuraAccessibilityService : AccessibilityService() {
 
                     val step = JSONObject().apply {
                         put("type", "tap")
-                        put("x", cx.toDouble())
-                        put("y", cy.toDouble())
+                        put("x", cx.toInt())
+                        put("y", cy.toInt())
                         put("label", label)
                         put("viewId", viewId)
-                        put("voiceNote", lastVoiceNote)
                         put("text", "")
                         put("delayMs", delayMs)
                     }
                     recordedSteps.add(step)
-                    lastVoiceNote = ""
                     refreshOverlayRecCount()
-                    uiLog("Recorded tap: $label (${cx.toInt()}, ${cy.toInt()})")
+                    uiLog("Recorded tap: \"$label\" (${cx.toInt()}, ${cy.toInt()})")
                     source.recycle()
                 }
                 AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
@@ -258,19 +243,17 @@ class AuraAccessibilityService : AccessibilityService() {
                     lastStepTimeMs = now
 
                     val step = JSONObject().apply {
-                        put("type", "type")
-                        put("x", cx.toDouble())
-                        put("y", cy.toDouble())
+                        put("type", "text")
+                        put("x", cx.toInt())
+                        put("y", cy.toInt())
                         put("label", "")
                         put("viewId", source.viewIdResourceName ?: "")
-                        put("voiceNote", lastVoiceNote)
                         put("text", text)
                         put("delayMs", delayMs)
                     }
                     recordedSteps.add(step)
-                    lastVoiceNote = ""
                     refreshOverlayRecCount()
-                    uiLog("Recorded text: $text")
+                    uiLog("Recorded text: \"$text\"")
                     source.recycle()
                 }
             }
@@ -283,7 +266,6 @@ class AuraAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         removeRecorderOverlay()
-        stopSpeechLoop()
         instance = null
         super.onDestroy()
     }
@@ -302,7 +284,7 @@ class AuraAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {}
     }
 
-    // ==================== Teach Skills: Start Overlay ====================
+    // ==================== Teach Skills: Floating Pill ====================
 
     private fun beginSkillRecording(skillId: String, skillName: String): Boolean {
         pendingSkillId = skillId
@@ -310,7 +292,6 @@ class AuraAccessibilityService : AccessibilityService() {
         currentTargetPackage = ""
         recordedSteps.clear()
         lastStepTimeMs = 0L
-        lastVoiceNote = ""
         isRecording = false
 
         return try {
@@ -403,7 +384,6 @@ class AuraAccessibilityService : AccessibilityService() {
         }
         overlayParams = params
 
-        // Make draggable
         root.setOnTouchListener(object : View.OnTouchListener {
             private var initialX = 0
             private var initialY = 0
@@ -450,33 +430,18 @@ class AuraAccessibilityService : AccessibilityService() {
         isRecording = true
         recordedSteps.clear()
         lastStepTimeMs = 0L
-        lastVoiceNote = ""
-
         currentTargetPackage = rootInActiveWindow?.packageName?.toString()
             ?: getActivePackageName()
             ?: ""
 
         uiLog("Recording started, targetPackage=$currentTargetPackage")
 
-        // Update pill UI
         statusLabel?.text = "Rec (0)"
         startStopBtn?.text = "Stop & Save"
         (startStopBtn?.background as? GradientDrawable)?.setColor(Color.parseColor("#DC2626"))
         startStopBtn?.setOnClickListener {
             stopRecordingAndSave()
         }
-
-        // Start continuous voice tagging
-        startSpeechLoop()
-
-        // Notify VoiceAssistantService to pause Gemini mic
-        try {
-            val intent = Intent(ACTION_RECORDING_STATE).apply {
-                setPackage(packageName)
-                putExtra(EXTRA_RECORDING, true)
-            }
-            sendBroadcast(intent)
-        } catch (_: Exception) {}
     }
 
     private fun refreshOverlayRecCount() {
@@ -487,7 +452,6 @@ class AuraAccessibilityService : AccessibilityService() {
 
     private fun stopRecordingAndSave() {
         isRecording = false
-        stopSpeechLoop()
         removeRecorderOverlay()
 
         try {
@@ -511,16 +475,6 @@ class AuraAccessibilityService : AccessibilityService() {
             uiLog("Save error: ${e.message}")
         }
 
-        // Notify service to resume Gemini mic
-        try {
-            val intent = Intent(ACTION_RECORDING_STATE).apply {
-                setPackage(packageName)
-                putExtra(EXTRA_RECORDING, false)
-            }
-            sendBroadcast(intent)
-        } catch (_: Exception) {}
-
-        // Broadcast to MainActivity to refresh list
         try {
             val savedIntent = Intent(ACTION_SKILL_SAVED).apply {
                 setPackage(packageName)
@@ -528,7 +482,6 @@ class AuraAccessibilityService : AccessibilityService() {
             sendBroadcast(savedIntent)
         } catch (_: Exception) {}
 
-        // Bring Aura back to foreground
         try {
             val openIntent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
@@ -544,96 +497,14 @@ class AuraAccessibilityService : AccessibilityService() {
 
     private fun cancelRecordingAndClose() {
         isRecording = false
-        stopSpeechLoop()
         removeRecorderOverlay()
         recordedSteps.clear()
-        try {
-            val intent = Intent(ACTION_RECORDING_STATE).apply {
-                setPackage(packageName)
-                putExtra(EXTRA_RECORDING, false)
-            }
-            sendBroadcast(intent)
-        } catch (_: Exception) {}
         uiLog("Recording cancelled")
-    }
-
-    // ==================== SpeechRecognizer Loop ====================
-
-    private fun startSpeechLoop() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            uiLog("SpeechRecognizer not available on device")
-            return
-        }
-        stopSpeechLoop()
-        speechLoopRunning = true
-
-        mainHandler.post {
-            try {
-                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
-                speechRecognizer?.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
-                    override fun onError(error: Int) {
-                        if (speechLoopRunning) {
-                            mainHandler.postDelayed({ restartSpeechLoop() }, 400)
-                        }
-                    }
-                    override fun onResults(results: Bundle?) {
-                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val text = matches?.firstOrNull()?.trim()
-                        if (!text.isNullOrBlank()) {
-                            lastVoiceNote = text
-                            uiLog("Voice note captured: $text")
-                        }
-                        if (speechLoopRunning) {
-                            mainHandler.postDelayed({ restartSpeechLoop() }, 150)
-                        }
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-                restartSpeechLoop()
-            } catch (e: Exception) {
-                uiLog("SpeechRecognizer error: ${e.message}")
-            }
-        }
-    }
-
-    private fun restartSpeechLoop() {
-        if (!speechLoopRunning) return
-        try {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(
-                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                )
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ur-PK")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ur-PK")
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            }
-            speechRecognizer?.startListening(intent)
-        } catch (e: Exception) {
-            uiLog("Speech restart error: ${e.message}")
-        }
-    }
-
-    private fun stopSpeechLoop() {
-        speechLoopRunning = false
-        try {
-            speechRecognizer?.stopListening()
-            speechRecognizer?.cancel()
-            speechRecognizer?.destroy()
-        } catch (_: Exception) {}
-        speechRecognizer = null
     }
 
     // ==================== Replay Engine ====================
 
-    private fun runSkillReplayById(skillId: String, customText: String): String {
+    private fun runSkillReplayById(skillId: String, replacementText: String): String {
         val prefs = getSharedPreferences(PREFS_SKILLS, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_SKILLS_JSON, "[]") ?: "[]"
         try {
@@ -641,7 +512,7 @@ class AuraAccessibilityService : AccessibilityService() {
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
                 if (obj.optString("id") == skillId) {
-                    launchReplay(obj, customText)
+                    launchReplay(obj, replacementText)
                     return "replay_started"
                 }
             }
@@ -651,18 +522,17 @@ class AuraAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun runSkillReplayByName(skillName: String, customText: String): String {
+    private fun runSkillReplayByName(skillName: String, replacementText: String): String {
         val prefs = getSharedPreferences(PREFS_SKILLS, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_SKILLS_JSON, "[]") ?: "[]"
         try {
             val arr = JSONArray(raw)
             val query = skillName.trim().lowercase(Locale.ROOT)
-            // Exact match first
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
                 val name = obj.optString("name").trim().lowercase(Locale.ROOT)
                 if (name == query || name.contains(query) || query.contains(name)) {
-                    launchReplay(obj, customText)
+                    launchReplay(obj, replacementText)
                     return "replay_started"
                 }
             }
@@ -672,7 +542,7 @@ class AuraAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun launchReplay(skillObj: JSONObject, customText: String) {
+    private fun launchReplay(skillObj: JSONObject, replacementText: String) {
         if (isReplaying) {
             uiLog("Replay already running")
             return
@@ -684,7 +554,6 @@ class AuraAccessibilityService : AccessibilityService() {
 
         uiLog("Replaying skill: $skillName ($targetPkg, ${steps.length()} steps)")
 
-        // Launch target app first
         if (targetPkg.isNotBlank()) {
             try {
                 val launch = packageManager.getLaunchIntentForPackage(targetPkg)
@@ -698,11 +567,11 @@ class AuraAccessibilityService : AccessibilityService() {
         }
 
         mainHandler.postDelayed({
-            executeReplaySteps(steps, 0, customText.trim())
+            executeReplaySteps(steps, 0, replacementText.trim())
         }, 1200)
     }
 
-    private fun executeReplaySteps(steps: JSONArray, index: Int, customText: String) {
+    private fun executeReplaySteps(steps: JSONArray, index: Int, replacementText: String) {
         if (index >= steps.length()) {
             isReplaying = false
             uiLog("Replay complete")
@@ -719,14 +588,12 @@ class AuraAccessibilityService : AccessibilityService() {
                     val x = step.optDouble("x", 0.0).toFloat()
                     val y = step.optDouble("y", 0.0).toFloat()
                     performTap(x, y)
-                } else if (type == "type") {
+                } else if (type == "text") {
                     val recordedText = step.optString("text", "")
-                    val finalText = if (customText.isNotBlank()) customText else recordedText
-                    // Tap the input first
+                    val finalText = if (replacementText.isNotBlank()) replacementText else recordedText
                     val x = step.optDouble("x", 0.0).toFloat()
                     val y = step.optDouble("y", 0.0).toFloat()
                     performTap(x, y)
-                    // Paste text after a short delay
                     mainHandler.postDelayed({
                         val root = rootInActiveWindow
                         val edit = findLowestEditText(root, 0)
@@ -750,7 +617,7 @@ class AuraAccessibilityService : AccessibilityService() {
             } catch (e: Exception) {
                 uiLog("Replay step error: ${e.message}")
             }
-            executeReplaySteps(steps, index + 1, customText)
+            executeReplaySteps(steps, index + 1, replacementText)
         }, delayMs)
     }
 
@@ -1015,6 +882,8 @@ class AuraAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {}
     }
 
+    // ==================== Scroll (reduced to ~25% distance) ====================
+
     private fun performScroll(direction: String): Boolean {
         val width = screenW()
         val height = screenH()
@@ -1023,13 +892,19 @@ class AuraAccessibilityService : AccessibilityService() {
         val startY: Float
         val endY: Float
         when (direction.lowercase().trim()) {
-            "down" -> { startY = height * 0.78f; endY = height * 0.22f }
-            "up" -> { startY = height * 0.25f; endY = height * 0.78f }
+            "down" -> {
+                startY = height * 0.62f
+                endY = height * 0.37f
+            }
+            "up" -> {
+                startY = height * 0.38f
+                endY = height * 0.63f
+            }
             else -> return false
         }
         path.moveTo(centerX, startY)
         path.lineTo(centerX, endY)
-        return dispatchGestureOnMain(path, 300, "scroll_$direction")
+        return dispatchGestureOnMain(path, 250, "scroll_$direction")
     }
 
     private fun screenW(): Float = resources.displayMetrics.widthPixels.toFloat()
