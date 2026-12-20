@@ -8,39 +8,23 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Color
-import android.graphics.PixelFormat
 import android.graphics.Path
 import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.Display
-import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
-import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
-import java.util.Locale
 
 class AuraAccessibilityService : AccessibilityService() {
 
     companion object {
         const val ACTION_LOG = "com.aura.assistant.ACTION_UI_LOG"
         const val EXTRA_LOG_MSG = "log_msg"
-        const val ACTION_SKILL_SAVED = "com.aura.assistant.ACTION_SKILL_SAVED"
-        const val PREFS_SKILLS = "AuraSkills"
-        const val KEY_SKILLS_JSON = "skills_json"
 
         @Volatile
         private var instance: AuraAccessibilityService? = null
@@ -56,6 +40,24 @@ class AuraAccessibilityService : AccessibilityService() {
                 instance?.rootInActiveWindow?.packageName?.toString()
             } catch (_: Exception) { null }
         }
+
+        // ==================== Compatibility stubs for Teach Skills ====================
+        // These are safe no-ops since Teach Skills recorder was removed.
+        // MainActivity.kt / VoiceAssistantService.kt may still call these.
+        fun startSkillRecording(skillId: String, skillName: String): Boolean {
+            return false
+        }
+
+        fun replaySkillById(skillId: String, replacementText: String): String {
+            return "teach_skills_removed"
+        }
+
+        fun replaySkillByName(skillName: String, replacementText: String): String {
+            return "teach_skills_removed"
+        }
+
+        fun isRecordingActive(): Boolean = false
+        // ======================================================================
 
         fun performGlobalAction(action: Int): Boolean {
             return instance?.performGlobalActionInternal(action) ?: false
@@ -140,45 +142,9 @@ class AuraAccessibilityService : AccessibilityService() {
         fun captureScreenJpegBase64(): String? {
             return instance?.takeScreenshotBase64()
         }
-
-        fun startSkillRecording(skillId: String, skillName: String): Boolean {
-            return instance?.beginSkillRecording(skillId, skillName) ?: false
-        }
-
-        fun replaySkillById(skillId: String, replacementText: String): String {
-            return instance?.runSkillReplayById(skillId, replacementText) ?: "not_available"
-        }
-
-        fun replaySkillByName(skillName: String, replacementText: String): String {
-            return instance?.runSkillReplayByName(skillName, replacementText) ?: "not_available"
-        }
-
-        fun isRecordingActive(): Boolean {
-            return instance?.isRecording == true
-        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    // Recording state
-    private var isRecording = false
-    private var pendingSkillId: String = ""
-    private var pendingSkillName: String = ""
-    private var currentTargetPackage: String = ""
-    private val recordedSteps = mutableListOf<JSONObject>()
-    private var lastStepTimeMs: Long = 0L
-    private var lastOverlayUpdateMs: Long = 0L
-
-    // Overlay UI
-    private var windowManager: WindowManager? = null
-    private var overlayView: View? = null
-    private var overlayParams: WindowManager.LayoutParams? = null
-    private var statusLabel: TextView? = null
-    private var startStopBtn: Button? = null
-    private var cancelBtn: Button? = null
-
-    // Replay state
-    private var isReplaying = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -192,92 +158,13 @@ class AuraAccessibilityService : AccessibilityService() {
         uiLog("Accessibility Service Connected")
     }
 
-    // ==================== Lightweight Event Handler ====================
-
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (!isRecording) return
-        if (event == null) return
-        val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName) return
-
-        try {
-            when (event.eventType) {
-                AccessibilityEvent.TYPE_VIEW_CLICKED -> {
-                    val source = event.source ?: return
-                    val rect = Rect()
-                    source.getBoundsInScreen(rect)
-                    val cx = rect.exactCenterX()
-                    val cy = rect.exactCenterY()
-                    val label = source.text?.toString()
-                        ?: source.contentDescription?.toString()
-                        ?: ""
-                    val viewId = source.viewIdResourceName ?: ""
-
-                    val now = System.currentTimeMillis()
-                    val delayMs = if (lastStepTimeMs == 0L) 400L else (now - lastStepTimeMs).coerceIn(150L, 3000L)
-                    lastStepTimeMs = now
-
-                    val step = JSONObject().apply {
-                        put("type", "tap")
-                        put("x", cx.toInt())
-                        put("y", cy.toInt())
-                        put("label", label)
-                        put("viewId", viewId)
-                        put("text", "")
-                        put("delayMs", delayMs)
-                    }
-                    recordedSteps.add(step)
-                    throttledRefreshOverlayCount()
-                    uiLog("Recorded tap: \"$label\" (${cx.toInt()}, ${cy.toInt()})")
-                    source.recycle()
-                }
-                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
-                    val source = event.source ?: return
-                    val text = event.text.joinToString("").trim()
-                    if (text.isEmpty()) { source.recycle(); return }
-
-                    val rect = Rect()
-                    source.getBoundsInScreen(rect)
-                    val cx = rect.exactCenterX()
-                    val cy = rect.exactCenterY()
-
-                    val now = System.currentTimeMillis()
-                    val delayMs = if (lastStepTimeMs == 0L) 400L else (now - lastStepTimeMs).coerceIn(150L, 3000L)
-                    lastStepTimeMs = now
-
-                    val step = JSONObject().apply {
-                        put("type", "text")
-                        put("x", cx.toInt())
-                        put("y", cy.toInt())
-                        put("label", "")
-                        put("viewId", source.viewIdResourceName ?: "")
-                        put("text", text)
-                        put("delayMs", delayMs)
-                    }
-                    recordedSteps.add(step)
-                    throttledRefreshOverlayCount()
-                    uiLog("Recorded text: \"$text\"")
-                    source.recycle()
-                }
-            }
-        } catch (e: Exception) {
-            uiLog("Event error: ${e.message}")
-        }
-    }
-
-    private fun throttledRefreshOverlayCount() {
-        val now = System.currentTimeMillis()
-        if (now - lastOverlayUpdateMs < 300L) return
-        lastOverlayUpdateMs = now
-        mainHandler.post {
-            statusLabel?.text = "Rec (${recordedSteps.size})"
-        }
+        // No-op: Teach Skills recorder removed
     }
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
-        removeRecorderOverlay()
         instance = null
         super.onDestroy()
     }
@@ -296,342 +183,7 @@ class AuraAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {}
     }
 
-    // ==================== Teach Skills: Corner Floating Pill ====================
-
-    private fun beginSkillRecording(skillId: String, skillName: String): Boolean {
-        pendingSkillId = skillId
-        pendingSkillName = skillName
-        currentTargetPackage = ""
-        recordedSteps.clear()
-        lastStepTimeMs = 0L
-        lastOverlayUpdateMs = 0L
-        isRecording = false
-
-        return try {
-            showRecorderOverlay(skillName)
-            true
-        } catch (e: Exception) {
-            uiLog("Overlay show error: ${e.message}")
-            false
-        }
-    }
-
-    private fun showRecorderOverlay(skillName: String) {
-        removeRecorderOverlay()
-
-        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(28, 16, 28, 16)
-            background = GradientDrawable().apply {
-                cornerRadius = 60f
-                setColor(Color.parseColor("#18181F"))
-                setStroke(4, Color.parseColor("#8B5CF6"))
-            }
-            elevation = 20f
-        }
-
-        val label = TextView(this).apply {
-            text = "Skill: \"$skillName\""
-            setTextColor(Color.parseColor("#E8E8ED"))
-            textSize = 13f
-            setPadding(0, 0, 20, 0)
-            maxWidth = 400
-            isSingleLine = true
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        statusLabel = label
-
-        val startBtn = Button(this).apply {
-            text = "Start"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            isAllCaps = false
-            background = GradientDrawable().apply {
-                cornerRadius = 50f
-                setColor(Color.parseColor("#22C55E"))
-            }
-            setPadding(30, 12, 30, 12)
-            setOnClickListener {
-                startRecordingSession()
-            }
-        }
-        startStopBtn = startBtn
-
-        val cancel = Button(this).apply {
-            text = "X"
-            textSize = 13f
-            setTextColor(Color.parseColor("#C4B5FD"))
-            isAllCaps = false
-            background = GradientDrawable().apply {
-                cornerRadius = 50f
-                setColor(Color.parseColor("#2A2A35"))
-            }
-            setPadding(28, 12, 28, 12)
-            setOnClickListener {
-                cancelRecordingAndClose()
-            }
-        }
-        cancelBtn = cancel
-
-        root.addView(label)
-        root.addView(startBtn)
-        root.addView(cancel)
-
-        // Pin overlay to TOP-RIGHT corner so it never overlaps target app buttons (like WhatsApp)
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = 20
-            y = 80
-        }
-        overlayParams = params
-
-        root.setOnTouchListener(object : View.OnTouchListener {
-            private var initialX = 0
-            private var initialY = 0
-            private var touchX = 0f
-            private var touchY = 0f
-            override fun onTouch(v: View?, event: MotionEvent?): Boolean {
-                if (event == null) return false
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        initialX = params.x
-                        initialY = params.y
-                        touchX = event.rawX
-                        touchY = event.rawY
-                        return true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        // Dragging updates x (from right edge) and y
-                        params.x = (initialX - (event.rawX - touchX)).toInt().coerceAtLeast(0)
-                        params.y = (initialY + (event.rawY - touchY)).toInt().coerceAtLeast(0)
-                        windowManager?.updateViewLayout(root, params)
-                        return true
-                    }
-                }
-                return false
-            }
-        })
-
-        overlayView = root
-        windowManager?.addView(root, params)
-        uiLog("Recorder overlay pinned top-right for $skillName")
-    }
-
-    private fun removeRecorderOverlay() {
-        try {
-            overlayView?.let { windowManager?.removeView(it) }
-        } catch (_: Exception) {}
-        overlayView = null
-        overlayParams = null
-        statusLabel = null
-        startStopBtn = null
-        cancelBtn = null
-    }
-
-    private fun startRecordingSession() {
-        isRecording = true
-        recordedSteps.clear()
-        lastStepTimeMs = 0L
-        lastOverlayUpdateMs = 0L
-        currentTargetPackage = rootInActiveWindow?.packageName?.toString()
-            ?: getActivePackageName()
-            ?: ""
-
-        uiLog("Recording started (touch-only, no mic), targetPackage=$currentTargetPackage")
-
-        statusLabel?.text = "Rec (0)"
-        startStopBtn?.text = "Stop & Save"
-        (startStopBtn?.background as? GradientDrawable)?.setColor(Color.parseColor("#DC2626"))
-        startStopBtn?.setOnClickListener {
-            stopRecordingAndSave()
-        }
-    }
-
-    private fun stopRecordingAndSave() {
-        isRecording = false
-        removeRecorderOverlay()
-
-        try {
-            val skillJson = JSONObject().apply {
-                put("id", pendingSkillId)
-                put("name", pendingSkillName)
-                put("targetPackage", currentTargetPackage)
-                val stepsArr = JSONArray()
-                recordedSteps.forEach { stepsArr.put(it) }
-                put("steps", stepsArr)
-            }
-
-            val prefs = getSharedPreferences(PREFS_SKILLS, Context.MODE_PRIVATE)
-            val existingRaw = prefs.getString(KEY_SKILLS_JSON, "[]") ?: "[]"
-            val arr = JSONArray(existingRaw)
-            arr.put(skillJson)
-            prefs.edit().putString(KEY_SKILLS_JSON, arr.toString()).apply()
-
-            uiLog("Skill saved: ${pendingSkillName} (${recordedSteps.size} steps)")
-        } catch (e: Exception) {
-            uiLog("Save error: ${e.message}")
-        }
-
-        try {
-            val savedIntent = Intent(ACTION_SKILL_SAVED).apply {
-                setPackage(packageName)
-            }
-            sendBroadcast(savedIntent)
-        } catch (_: Exception) {}
-
-        try {
-            val openIntent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-            }
-            startActivity(openIntent)
-        } catch (_: Exception) {}
-
-        recordedSteps.clear()
-        pendingSkillId = ""
-        pendingSkillName = ""
-        currentTargetPackage = ""
-    }
-
-    private fun cancelRecordingAndClose() {
-        isRecording = false
-        removeRecorderOverlay()
-        recordedSteps.clear()
-        uiLog("Recording cancelled")
-    }
-
-    // ==================== Replay Engine ====================
-
-    private fun runSkillReplayById(skillId: String, replacementText: String): String {
-        val prefs = getSharedPreferences(PREFS_SKILLS, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_SKILLS_JSON, "[]") ?: "[]"
-        try {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                if (obj.optString("id") == skillId) {
-                    launchReplay(obj, replacementText)
-                    return "replay_started"
-                }
-            }
-            return "skill_not_found"
-        } catch (e: Exception) {
-            return "error:${e.message}"
-        }
-    }
-
-    private fun runSkillReplayByName(skillName: String, replacementText: String): String {
-        val prefs = getSharedPreferences(PREFS_SKILLS, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_SKILLS_JSON, "[]") ?: "[]"
-        try {
-            val arr = JSONArray(raw)
-            val query = skillName.trim().lowercase(Locale.ROOT)
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                val name = obj.optString("name").trim().lowercase(Locale.ROOT)
-                if (name == query || name.contains(query) || query.contains(name)) {
-                    launchReplay(obj, replacementText)
-                    return "replay_started"
-                }
-            }
-            return "skill_not_found"
-        } catch (e: Exception) {
-            return "error:${e.message}"
-        }
-    }
-
-    private fun launchReplay(skillObj: JSONObject, replacementText: String) {
-        if (isReplaying) {
-            uiLog("Replay already running")
-            return
-        }
-        isReplaying = true
-        val targetPkg = skillObj.optString("targetPackage", "")
-        val steps = skillObj.optJSONArray("steps") ?: JSONArray()
-        val skillName = skillObj.optString("name", "Skill")
-
-        uiLog("Replaying skill: $skillName ($targetPkg, ${steps.length()} steps)")
-
-        if (targetPkg.isNotBlank()) {
-            try {
-                val launch = packageManager.getLaunchIntentForPackage(targetPkg)
-                if (launch != null) {
-                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(launch)
-                }
-            } catch (e: Exception) {
-                uiLog("Target launch error: ${e.message}")
-            }
-        }
-
-        mainHandler.postDelayed({
-            executeReplaySteps(steps, 0, replacementText.trim())
-        }, 1200)
-    }
-
-    private fun executeReplaySteps(steps: JSONArray, index: Int, replacementText: String) {
-        if (index >= steps.length()) {
-            isReplaying = false
-            uiLog("Replay complete")
-            return
-        }
-
-        val step = steps.getJSONObject(index)
-        val type = step.optString("type", "tap")
-        val delayMs = step.optLong("delayMs", 500L).coerceIn(150L, 3000L)
-
-        mainHandler.postDelayed({
-            try {
-                if (type == "tap") {
-                    val x = step.optDouble("x", 0.0).toFloat()
-                    val y = step.optDouble("y", 0.0).toFloat()
-                    performTap(x, y)
-                } else if (type == "text") {
-                    val recordedText = step.optString("text", "")
-                    val finalText = if (replacementText.isNotBlank()) replacementText else recordedText
-                    val x = step.optDouble("x", 0.0).toFloat()
-                    val y = step.optDouble("y", 0.0).toFloat()
-                    performTap(x, y)
-                    mainHandler.postDelayed({
-                        val root = rootInActiveWindow
-                        val edit = findLowestEditText(root, 0)
-                        if (edit != null) {
-                            edit.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                            setClipboard(finalText)
-                            val pasted = edit.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-                            if (!pasted) {
-                                val args = Bundle().apply {
-                                    putCharSequence(
-                                        AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                                        finalText
-                                    )
-                                }
-                                edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                            }
-                            edit.recycle()
-                        }
-                    }, 350)
-                }
-            } catch (e: Exception) {
-                uiLog("Replay step error: ${e.message}")
-            }
-            executeReplaySteps(steps, index + 1, replacementText)
-        }, delayMs)
-    }
-
-    // ==================== Screenshot / Helpers ====================
+    // ==================== Screenshot ====================
 
     private fun takeScreenshotBase64(): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -640,7 +192,6 @@ class AuraAccessibilityService : AccessibilityService() {
         }
         var result: String? = null
         val latch = java.util.concurrent.CountDownLatch(1)
-
         try {
             takeScreenshot(
                 Display.DEFAULT_DISPLAY,
@@ -671,6 +222,7 @@ class AuraAccessibilityService : AccessibilityService() {
                         }
                         latch.countDown()
                     }
+
                     override fun onFailure(errorCode: Int) {
                         uiLog("Screenshot failed code=$errorCode")
                         latch.countDown()
@@ -684,15 +236,18 @@ class AuraAccessibilityService : AccessibilityService() {
         return result
     }
 
+    // ==================== Clipboard ====================
+
     private fun setClipboard(text: String) {
         try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newPlainText("aura_text", text)
-            cm.setPrimaryClip(clip)
+            cm.setPrimaryClip(ClipData.newPlainText("aura_text", text))
         } catch (e: Exception) {
             uiLog("Clipboard error: ${e.message}")
         }
     }
+
+    // ==================== WhatsApp Helpers ====================
 
     private fun pasteToTopEditText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
@@ -761,14 +316,15 @@ class AuraAccessibilityService : AccessibilityService() {
         return true
     }
 
+    // ==================== Screen Text Map ====================
+
     private fun buildScreenTextMap(): Pair<String, Map<Int, AccessibilityNodeInfo>>? {
         val root = rootInActiveWindow ?: return null
         val map = linkedMapOf<Int, AccessibilityNodeInfo>()
         val sb = StringBuilder()
         val activePackage = root.packageName?.toString() ?: "unknown"
         sb.append("ActiveApp: ").append(activePackage).append("\n")
-        var nextId = 1
-        collectNodes(root, map, sb, nextId, 45)
+        collectNodes(root, map, sb, 1, 45)
         return Pair(sb.toString(), map)
     }
 
@@ -820,6 +376,8 @@ class AuraAccessibilityService : AccessibilityService() {
         return currentId
     }
 
+    // ==================== Dual-Click Engine ====================
+
     private fun performDualClick(id: Int): Boolean {
         val map = buildScreenTextMap()?.second ?: return false
         val node = map[id] ?: return false
@@ -848,6 +406,8 @@ class AuraAccessibilityService : AccessibilityService() {
         }
         return null
     }
+
+    // ==================== Type Engine ====================
 
     private fun performType(id: Int, text: String, pressEnter: Boolean): Boolean {
         val map = buildScreenTextMap()?.second ?: return false
@@ -882,6 +442,8 @@ class AuraAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {}
     }
 
+    // ==================== Scroll (half distance) ====================
+
     private fun performScroll(direction: String): Boolean {
         val width = screenW()
         val height = screenH()
@@ -890,13 +452,13 @@ class AuraAccessibilityService : AccessibilityService() {
         val startY: Float
         val endY: Float
         when (direction.lowercase().trim()) {
-            "down" -> { startY = height * 0.62f; endY = height * 0.37f }
-            "up" -> { startY = height * 0.38f; endY = height * 0.63f }
+            "down" -> { startY = height * 0.60f; endY = height * 0.38f }
+            "up" -> { startY = height * 0.38f; endY = height * 0.60f }
             else -> return false
         }
         path.moveTo(centerX, startY)
         path.lineTo(centerX, endY)
-        return dispatchGestureOnMain(path, 250, "scroll_$direction")
+        return dispatchGestureOnMain(path, 220, "scroll_$direction")
     }
 
     private fun screenW(): Float = resources.displayMetrics.widthPixels.toFloat()
@@ -944,6 +506,8 @@ class AuraAccessibilityService : AccessibilityService() {
         uiLog("TestTap requested at ($cx, $cy)")
         performTap(cx, cy)
     }
+
+    // ==================== Top search helpers ====================
 
     private fun performClickTopSearch(): Boolean {
         val root = rootInActiveWindow ?: return false
