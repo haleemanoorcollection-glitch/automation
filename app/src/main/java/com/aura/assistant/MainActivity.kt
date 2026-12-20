@@ -24,7 +24,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
@@ -33,6 +32,7 @@ class MainActivity : AppCompatActivity() {
     private var logReceiver: BroadcastReceiver? = null
     private var websiteUpdateReceiver: BroadcastReceiver? = null
     private var fakeCallReceiver: BroadcastReceiver? = null
+    private var openSectionReceiver: BroadcastReceiver? = null
     private var ringtone: Ringtone? = null
 
     private val REQUIRED_PERMISSIONS = arrayOf(
@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
         registerLogReceiver()
         registerWebsiteUpdateReceiver()
         registerFakeCallReceiver()
+        registerOpenSectionReceiver()
         requestPermissionsIfNeeded()
         requestNotificationPermissionIfNeeded()
     }
@@ -76,8 +77,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val filter = IntentFilter(AuraAccessibilityService.ACTION_LOG)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(logReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(logReceiver, filter)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(logReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(logReceiver, filter)
+        }
     }
 
     private fun registerWebsiteUpdateReceiver() {
@@ -90,8 +95,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val filter = IntentFilter(VoiceAssistantService.ACTION_WEBSITE_UPDATED)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(websiteUpdateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(websiteUpdateReceiver, filter)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(websiteUpdateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(websiteUpdateReceiver, filter)
+        }
     }
 
     private fun registerFakeCallReceiver() {
@@ -104,18 +113,56 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val filter = IntentFilter(VoiceAssistantService.ACTION_SHOW_FAKE_CALL)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(fakeCallReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(fakeCallReceiver, filter)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(fakeCallReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(fakeCallReceiver, filter)
+        }
+    }
+
+    private fun registerOpenSectionReceiver() {
+        openSectionReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == "com.aura.assistant.OPEN_SECTION") {
+                    val section = intent.getStringExtra("section") ?: "voice"
+                    val escaped = section.replace("'", "\\'")
+                    webView.post {
+                        webView.evaluateJavascript(
+                            "window.__auraOpenSection && window.__auraOpenSection('$escaped');",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter("com.aura.assistant.OPEN_SECTION")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(openSectionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(openSectionReceiver, filter)
+        }
     }
 
     private fun pushLogToUi(msg: String) {
         val escaped = msg.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ")
-        webView.post { webView.evaluateJavascript("window.__auraAppendLog && window.__auraAppendLog('$escaped');", null) }
+        webView.post {
+            webView.evaluateJavascript(
+                "window.__auraAppendLog && window.__auraAppendLog('$escaped');",
+                null
+            )
+        }
     }
 
     private fun pushWebsiteToUi(html: String) {
         val jsonEncoded = JSONObject.quote(html)
-        webView.post { webView.evaluateJavascript("window.__auraPushWebsite && window.__auraPushWebsite($jsonEncoded);", null) }
+        webView.post {
+            webView.evaluateJavascript(
+                "window.__auraPushWebsite && window.__auraPushWebsite($jsonEncoded);",
+                null
+            )
+        }
     }
 
     private fun showFakeCallScreen(callerName: String) {
@@ -127,7 +174,10 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
         val encoded = callerName.replace("'", "\\'")
         webView.post {
-            webView.evaluateJavascript("window.__auraShowFakeCall && window.__auraShowFakeCall('$encoded');", null)
+            webView.evaluateJavascript(
+                "window.__auraShowFakeCall && window.__auraShowFakeCall('$encoded');",
+                null
+            )
         }
     }
 
@@ -136,6 +186,11 @@ class MainActivity : AppCompatActivity() {
         try { logReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         try { websiteUpdateReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         try { fakeCallReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
+        try { openSectionReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
+        logReceiver = null
+        websiteUpdateReceiver = null
+        fakeCallReceiver = null
+        openSectionReceiver = null
         super.onDestroy()
     }
 
@@ -143,26 +198,42 @@ class MainActivity : AppCompatActivity() {
         val missing = REQUIRED_PERMISSIONS.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
-        if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), PERMISSION_REQUEST_CODE)
+        if (missing.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, missing.toTypedArray(), PERMISSION_REQUEST_CODE)
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_PERMISSION_CODE)
+            if (ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this, arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    NOTIFICATION_PERMISSION_CODE
+                )
             }
         }
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERMISSION_REQUEST_CODE) {
             val denied = grantResults.any { it != PackageManager.PERMISSION_GRANTED }
-            if (denied) Toast.makeText(this, "Permissions required.", Toast.LENGTH_LONG).show()
+            if (denied) {
+                Toast.makeText(this, "Permissions required.", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
     inner class AndroidBridge {
+
+        // ==================== 3-Key Management ====================
 
         @JavascriptInterface
         fun save_key(keyType: String, value: String) {
@@ -198,14 +269,18 @@ class MainActivity : AppCompatActivity() {
                 .edit().putString("fake_caller_name", name).apply()
         }
 
+        // ==================== Website Storage ====================
+
         @JavascriptInterface
         fun load_website_html(): String {
-            return getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE).getString("saved_website_html", "") ?: ""
+            return getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+                .getString("saved_website_html", "") ?: ""
         }
 
         @JavascriptInterface
         fun reset_website_html() {
-            getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE).edit().remove("saved_website_html").apply()
+            getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+                .edit().remove("saved_website_html").apply()
         }
 
         @JavascriptInterface
@@ -224,27 +299,39 @@ class MainActivity : AppCompatActivity() {
                         "downloaded:$fileName"
                     } ?: "failed"
                 } else {
-                    val file = java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), fileName)
+                    val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    val file = java.io.File(downloadsDir, fileName)
                     file.writeText(html)
                     "downloaded:${file.absolutePath}"
                 }
-            } catch (e: Exception) { "error:${e.message}" }
+            } catch (e: Exception) {
+                "error:${e.message}"
+            }
         }
+
+        // ==================== Assistant Control ====================
 
         @JavascriptInterface
         fun start_assistant(apiKey: String): String {
-            getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE).edit().putString("voice_api_key", apiKey).apply()
+            getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+                .edit().putString("voice_api_key", apiKey).apply()
             val intent = Intent(this@MainActivity, VoiceAssistantService::class.java).apply {
                 action = VoiceAssistantService.ACTION_START
                 putExtra(VoiceAssistantService.EXTRA_API_KEY, apiKey)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
             return "service_started"
         }
 
         @JavascriptInterface
         fun stop_assistant(): String {
-            val intent = Intent(this@MainActivity, VoiceAssistantService::class.java).apply { action = VoiceAssistantService.ACTION_STOP }
+            val intent = Intent(this@MainActivity, VoiceAssistantService::class.java).apply {
+                action = VoiceAssistantService.ACTION_STOP
+            }
             startService(intent)
             return "service_stopped"
         }
@@ -266,7 +353,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun is_assistant_running(): Boolean = VoiceAssistantService.isRunning
+        fun is_assistant_running(): Boolean {
+            return VoiceAssistantService.isRunning
+        }
+
+        // ==================== Test Tap ====================
 
         @JavascriptInterface
         fun testTap(): String {
@@ -275,8 +366,11 @@ class MainActivity : AppCompatActivity() {
                 return "accessibility_not_enabled"
             }
             webView.postDelayed({
-                try { AuraAccessibilityService.testTapCompat() }
-                catch (e: Exception) { pushLogToUi("[TestTap] Error: ${e.message}") }
+                try {
+                    AuraAccessibilityService.testTapCompat()
+                } catch (e: Exception) {
+                    pushLogToUi("[TestTap] Error: ${e.message}")
+                }
             }, 1000)
             return "test_tap_scheduled"
         }
@@ -296,14 +390,16 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun list_notes(): String {
-            return getSharedPreferences("AuraNotes", Context.MODE_PRIVATE).getString("notes_json", "[]") ?: "[]"
+            return getSharedPreferences("AuraNotes", Context.MODE_PRIVATE)
+                .getString("notes_json", "[]") ?: "[]"
         }
 
         // ==================== Reminders ====================
 
         @JavascriptInterface
         fun list_reminders(): String {
-            return getSharedPreferences("AuraReminders", Context.MODE_PRIVATE).getString("reminders_json", "[]") ?: "[]"
+            return getSharedPreferences("AuraReminders", Context.MODE_PRIVATE)
+                .getString("reminders_json", "[]") ?: "[]"
         }
 
         // ==================== Fake Call ====================
@@ -331,30 +427,44 @@ class MainActivity : AppCompatActivity() {
         // ==================== Permissions ====================
 
         @JavascriptInterface
-        fun has_overlay_permission(): Boolean = Settings.canDrawOverlays(this@MainActivity)
+        fun has_overlay_permission(): Boolean {
+            return Settings.canDrawOverlays(this@MainActivity)
+        }
 
         @JavascriptInterface
         fun request_overlay_permission(): String {
             if (!Settings.canDrawOverlays(this@MainActivity)) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                startActivity(intent)
                 return "settings_opened"
             }
             return "already_granted"
         }
 
         @JavascriptInterface
-        fun has_accessibility_permission(): Boolean = AuraAccessibilityService.isRunning()
+        fun has_accessibility_permission(): Boolean {
+            return AuraAccessibilityService.isRunning()
+        }
 
         @JavascriptInterface
         fun request_accessibility_permission(): String {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
             return "settings_opened"
         }
 
         @JavascriptInterface
         fun has_notification_permission(): Boolean {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
             } else true
         }
     }
