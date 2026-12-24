@@ -7,74 +7,29 @@
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
         html, body { height: 100%; overflow: hidden; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #121216;
-            color: #e8e8ed;
-            user-select: none;
-            display: flex;
-            flex-direction: column;
-        }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #121216; color: #e8e8ed; user-select: none; display: flex; flex-direction: column; }
 
-        /* Top bar */
-        .top-bar {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 12px 16px;
-            background: rgba(30, 30, 36, 0.85);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border-bottom: 1px solid rgba(139, 92, 246, 0.18);
-            flex-shrink: 0;
-            z-index: 50;
-        }
-        .hamburger-btn {
-            width: 40px; height: 40px;
-            border-radius: 12px;
-            background: rgba(18, 18, 22, 0.8);
-            border: 1px solid rgba(139, 92, 246, 0.3);
-            display: flex; align-items: center; justify-content: center;
-            cursor: pointer; padding: 0;
-        }
-        .hamburger-btn:active { background: rgba(139, 92, 246, 0.25); }
+        .top-bar { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: rgba(30, 30, 36, 0.85); backdrop-filter: blur(14px); border-bottom: 1px solid rgba(139, 92, 246, 0.18); flex-shrink: 0; z-index: 50; }
+        .top-bar.hidden { display: none; }
+        .hamburger-btn { width: 40px; height: 40px; border-radius: 12px; background: rgba(18, 18, 22, 0.8); border: 1px solid rgba(139, 92, 246, 0.3); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
         .hamburger-btn svg { width: 20px; height: 20px; fill: none; stroke: #c4b5fd; stroke-width: 2; stroke-linecap: round; }
         .brand-wrap { display: flex; flex-direction: column; align-items: center; gap: 1px; }
-        .app-title {
-            font-size: 19px; font-weight: 800;
-            background: linear-gradient(135deg, #c084fc, #A855F7, #8B5CF6, #d8b4fe);
-            -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
-            letter-spacing: 0.4px;
-        }
-        .app-subtitle {
-            font-size: 10px; color: rgba(232, 232, 237, 0.5);
-            font-weight: 500; letter-spacing: 0.6px; text-transform: uppercase;
-        }
-        .status-dot {
-            width: 12px; height: 12px; border-radius: 50%;
-            background: #555; flex-shrink: 0;
-            transition: background 0.3s, box-shadow 0.3s;
-        }
+        .app-title { font-size: 19px; font-weight: 800; background: linear-gradient(135deg, #c084fc, #A855F7, #8B5CF6, #d8b4fe); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; letter-spacing: 0.4px; }
+        .app-subtitle { font-size: 10px; color: rgba(232, 232, 237, 0.5); font-weight: 500; letter-spacing: 0.6px; text-transform: uppercase; }
+        .status-dot { width: 12px; height: 12px; border-radius: 50%; background: #555; flex-shrink: 0; transition: background 0.3s, box-shadow 0.3s; }
         .status-dot.connected { background: #22c55e; box-shadow: 0 0 10px rgba(34, 197, 94, 0.7); }
         .status-dot.connecting { background: #f59e0b; box-shadow: 0 0 10px rgba(245, 158, 11, 0.7); animation: pulse-dot 1s infinite; }
         .status-dot.error { background: #ef4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.7); }
         @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
-        /* Stage */
         .main-stage { flex: 1; position: relative; overflow: hidden; }
         .view { position: absolute; inset: 0; display: none; flex-direction: column; }
         .view.active { display: flex; }
 
         /* Voice */
-        .voice-center { flex: 1; display: flex; align-items: center; justify-content: center; }
+        .voice-center { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; }
         .orb-container { position: relative; width: 220px; height: 220px; display: flex; align-items: center; justify-content: center; }
-        .orb {
-            width: 160px; height: 160px; border-radius: 50%;
-            background: radial-gradient(circle at 35% 35%, #A855F7, #8B5CF6 40%, #4c1d95 75%, #1e1b4b);
-            box-shadow: 0 0 60px rgba(139, 92, 246, 0.5), 0 0 120px rgba(139, 92, 246, 0.2), inset 0 0 40px rgba(168, 85, 247, 0.3);
-            transition: transform 0.3s, box-shadow 0.3s;
-            position: relative; z-index: 2;
-        }
+        .orb { width: 160px; height: 160px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #A855F7, #8B5CF6 40%, #4c1d95 75%, #1e1b4b); box-shadow: 0 0 60px rgba(139, 92, 246, 0.5), 0 0 120px rgba(139, 92, 246, 0.2), inset 0 0 40px rgba(168, 85, 247, 0.3); transition: transform 0.3s, box-shadow 0.3s; position: relative; z-index: 2; }
         .orb.idle { animation: breathe 3s ease-in-out infinite; }
         .orb.listening { animation: ripple 1.2s ease-in-out infinite; box-shadow: 0 0 80px rgba(139, 92, 246, 0.7), 0 0 160px rgba(139, 92, 246, 0.3), inset 0 0 50px rgba(168, 85, 247, 0.5); }
         .orb.speaking { animation: glow 0.8s ease-in-out infinite alternate; box-shadow: 0 0 100px rgba(168, 85, 247, 0.9), 0 0 200px rgba(139, 92, 246, 0.4), inset 0 0 60px rgba(200, 150, 255, 0.6); }
@@ -90,289 +45,144 @@
         .status-text { font-size: 15px; color: rgba(232, 232, 237, 0.75); text-align: center; min-height: 22px; }
         .status-text.active { color: #A855F7; }
 
-        .call-controls { display: flex; gap: 14px; align-items: center; }
-        .call-btn {
-            width: 52px; height: 52px; border-radius: 50%;
-            background: rgba(30, 30, 36, 0.9);
-            border: 1.5px solid rgba(139, 92, 246, 0.4);
-            display: flex; align-items: center; justify-content: center;
-            cursor: pointer; padding: 0;
-            transition: background 0.2s, transform 0.15s;
-        }
+        .call-controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: center; }
+        .call-btn { width: 48px; height: 48px; border-radius: 50%; background: rgba(30, 30, 36, 0.9); border: 1.5px solid rgba(139, 92, 246, 0.4); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: background 0.2s, transform 0.15s, opacity 0.2s; }
         .call-btn:active { transform: scale(0.94); }
-        .call-btn svg { width: 22px; height: 22px; fill: none; stroke: #c4b5fd; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+        .call-btn svg { width: 20px; height: 20px; fill: none; stroke: #c4b5fd; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
         .call-btn.muted { background: rgba(239, 68, 68, 0.25); border-color: #ef4444; }
         .call-btn.muted svg { stroke: #ef4444; }
         .call-btn.end { background: linear-gradient(135deg, #ef4444, #dc2626); border-color: #dc2626; }
         .call-btn.end svg { stroke: #fff; }
+        .call-btn.webcam-on { background: rgba(34, 197, 94, 0.25); border-color: #22c55e; }
+        .call-btn.webcam-on svg { stroke: #22c55e; }
+        .call-btn.camera-flip-disabled { opacity: 0.4; pointer-events: none; }
+        .call-btn.camera-flip-enabled { opacity: 1; pointer-events: auto; }
 
-        .toggle-btn {
-            background: linear-gradient(135deg, #8B5CF6, #A855F7);
-            border: none; border-radius: 50px;
-            padding: 16px 48px; color: #fff;
-            font-size: 17px; font-weight: 700;
-            cursor: pointer; letter-spacing: 0.3px;
-            box-shadow: 0 4px 24px rgba(139, 92, 246, 0.5);
-            transition: transform 0.15s, background 0.3s;
-            min-width: 220px;
-        }
+        .toggle-btn { background: linear-gradient(135deg, #8B5CF6, #A855F7); border: none; border-radius: 50px; padding: 16px 48px; color: #fff; font-size: 17px; font-weight: 700; cursor: pointer; letter-spacing: 0.3px; box-shadow: 0 4px 24px rgba(139, 92, 246, 0.5); transition: transform 0.15s, background 0.3s; min-width: 220px; }
         .toggle-btn:active { transform: scale(0.96); }
         .toggle-btn.running { background: linear-gradient(135deg, #ef4444, #dc2626); }
 
-        /* Section header style */
-        .section-header {
-            display: flex; align-items: center; justify-content: space-between;
-            padding: 14px 16px;
-            background: rgba(18, 18, 22, 0.9);
-            border-bottom: 1px solid rgba(139, 92, 246, 0.2);
-            flex-shrink: 0;
-        }
-        .section-title {
-            font-size: 17px; font-weight: 800;
-            background: linear-gradient(135deg, #c084fc, #A855F7, #8B5CF6);
-            -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
-        }
+        /* Mini webcam preview */
+        .webcam-preview-box { position: absolute; bottom: 90px; right: 14px; width: 110px; height: 150px; border-radius: 14px; background: #000; border: 2px solid #8B5CF6; box-shadow: 0 0 20px rgba(139, 92, 246, 0.5); z-index: 30; display: none; overflow: hidden; }
+        .webcam-preview-box.visible { display: flex; align-items: center; justify-content: center; }
+        .webcam-preview-box .cam-label { color: #c4b5fd; font-size: 11px; font-weight: 600; text-align: center; }
 
-        /* Web studio */
-        .studio-toolbar {
-            display: flex; align-items: center; justify-content: space-between;
-            padding: 8px 10px;
-            background: rgba(18, 18, 22, 0.9);
-            border-bottom: 1px solid rgba(139, 92, 246, 0.2);
-            flex-shrink: 0; gap: 6px; overflow-x: auto;
-        }
-        .studio-title { font-size: 13px; font-weight: 700; color: #c4b5fd; flex: 1; text-align: center; white-space: nowrap; }
-        .tool-btn {
-            background: rgba(30, 30, 36, 0.85);
-            border: 1px solid rgba(139, 92, 246, 0.35);
-            color: #c4b5fd; font-size: 11px; font-weight: 600;
-            padding: 7px 10px; border-radius: 8px;
-            cursor: pointer; white-space: nowrap; flex-shrink: 0;
-        }
-        .tool-btn:active { background: rgba(139, 92, 246, 0.25); }
-        .studio-banner {
-            padding: 8px 12px; text-align: center;
-            font-size: 12px; font-weight: 600; color: #22c55e;
-            background: rgba(34, 197, 94, 0.1);
-            border-bottom: 1px solid rgba(34, 197, 94, 0.25);
-            display: none; flex-shrink: 0;
-        }
-        .studio-banner.visible { display: block; animation: fadeInOut 3s ease-in-out; }
-        @keyframes fadeInOut { 0% { opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0.7; } }
-        .studio-frame-wrap { flex: 1; background: #fff; position: relative; overflow: hidden; }
-        .studio-frame { width: 100%; height: 100%; border: none; display: block; background: #fff; }
-        .studio-frame.mobile-preview { width: 380px; margin: 0 auto; border-left: 2px solid rgba(139, 92, 246, 0.4); border-right: 2px solid rgba(139, 92, 246, 0.4); }
-        .studio-code-view {
-            position: absolute; inset: 0; background: #0d0d12; color: #c4b5fd;
-            font-family: 'Courier New', monospace; font-size: 11px; line-height: 1.4;
-            padding: 12px; overflow: auto; white-space: pre-wrap; display: none; z-index: 5;
-        }
-        .studio-code-view.visible { display: block; }
+        /* Section header */
+        .section-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; background: rgba(18, 18, 22, 0.9); border-bottom: 1px solid rgba(139, 92, 246, 0.2); flex-shrink: 0; }
+        .section-title { font-size: 17px; font-weight: 800; background: linear-gradient(135deg, #c084fc, #A855F7, #8B5CF6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
 
-        /* Skills / Games / Notes / Reminders list */
-        .list-container {
-            flex: 1; overflow-y: auto;
-            padding: 14px 16px;
-            display: flex; flex-direction: column; gap: 12px;
-        }
-        .card {
-            background: rgba(30, 30, 36, 0.85);
-            border: 1px solid rgba(139, 92, 246, 0.3);
-            border-radius: 16px;
-            padding: 14px;
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
-            cursor: pointer;
-        }
+        .list-container { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+        .card { background: rgba(30, 30, 36, 0.85); border: 1px solid rgba(139, 92, 246, 0.3); border-radius: 16px; padding: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); }
         .card-top { display: flex; align-items: center; gap: 12px; }
         .card-info { flex: 1; min-width: 0; }
         .card-name { font-size: 14px; font-weight: 700; color: #e8e8ed; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .card-meta { font-size: 11px; color: rgba(232, 232, 237, 0.55); margin-top: 3px; }
         .card-icon { width: 40px; height: 40px; border-radius: 10px; background: rgba(139, 92, 246, 0.25); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .card-icon svg { width: 22px; height: 22px; fill: none; stroke: #c4b5fd; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-        .card-action {
-            width: 36px; height: 36px; border-radius: 10px;
-            background: rgba(18, 18, 22, 0.85);
-            border: 1px solid rgba(139, 92, 246, 0.3);
-            display: flex; align-items: center; justify-content: center;
-            cursor: pointer; flex-shrink: 0; padding: 0;
-        }
-        .card-action svg { width: 18px; height: 18px; fill: none; stroke: #c4b5fd; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+        .card-action { width: 34px; height: 34px; border-radius: 10px; background: rgba(18, 18, 22, 0.85); border: 1px solid rgba(139, 92, 246, 0.3); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; padding: 0; }
+        .card-action svg { width: 16px; height: 16px; fill: none; stroke: #c4b5fd; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+        .card-action.delete svg { stroke: #f87171; }
 
-        /* Game full-screen area */
-        .game-screen {
-            position: absolute; inset: 0;
-            background: #121216;
-            display: none; flex-direction: column;
-            z-index: 20;
-        }
+        /* Web Studio */
+        .studio-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; background: rgba(18, 18, 22, 0.9); border-bottom: 1px solid rgba(139, 92, 246, 0.2); flex-shrink: 0; gap: 6px; overflow-x: auto; }
+        .studio-title { font-size: 13px; font-weight: 700; color: #c4b5fd; flex: 1; text-align: center; white-space: nowrap; }
+        .tool-btn { background: rgba(30, 30, 36, 0.85); border: 1px solid rgba(139, 92, 246, 0.35); color: #c4b5fd; font-size: 11px; font-weight: 600; padding: 7px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+        .studio-banner { padding: 8px 12px; text-align: center; font-size: 12px; font-weight: 600; color: #22c55e; background: rgba(34, 197, 94, 0.1); border-bottom: 1px solid rgba(34, 197, 94, 0.25); display: none; flex-shrink: 0; }
+        .studio-banner.visible { display: block; animation: fadeInOut 3s ease-in-out; }
+        @keyframes fadeInOut { 0% { opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0.7; } }
+        .studio-frame-wrap { flex: 1; background: #fff; position: relative; overflow: hidden; }
+        .studio-frame { width: 100%; height: 100%; border: none; display: block; background: #fff; }
+        .studio-frame.mobile-preview { width: 380px; margin: 0 auto; border-left: 2px solid rgba(139, 92, 246, 0.4); border-right: 2px solid rgba(139, 92, 246, 0.4); }
+        .studio-code-view { position: absolute; inset: 0; background: #0d0d12; color: #c4b5fd; font-family: 'Courier New', monospace; font-size: 11px; line-height: 1.4; padding: 12px; overflow: auto; white-space: pre-wrap; display: none; z-index: 5; }
+        .studio-code-view.visible { display: block; }
+
+        /* Video Studio */
+        .video-stage { flex: 1; background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .video-stage video { max-width: 100%; max-height: 100%; }
+        .video-toolbar { padding: 12px 16px; background: rgba(30, 30, 36, 0.95); border-top: 1px solid rgba(139, 92, 246, 0.2); display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+
+        /* Image Creation */
+        .image-stage { flex: 1; background: #0d0d12; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 12px; }
+        .image-stage img { max-width: 100%; max-height: 100%; border-radius: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6); }
+        .image-empty { color: rgba(232, 232, 237, 0.4); font-size: 14px; text-align: center; padding: 24px; }
+        .image-dock { padding: 12px 14px; background: rgba(30, 30, 36, 0.95); border-top: 1px solid rgba(139, 92, 246, 0.2); display: flex; gap: 8px; align-items: center; }
+        .image-input { flex: 1; background: rgba(18, 18, 22, 0.9); border: 1px solid rgba(139, 92, 246, 0.3); border-radius: 10px; padding: 10px 12px; color: #e8e8ed; font-size: 13px; outline: none; min-width: 0; }
+        .image-send { background: linear-gradient(135deg, #8B5CF6, #A855F7); border: none; border-radius: 10px; padding: 10px 14px; color: #fff; font-weight: 700; cursor: pointer; flex-shrink: 0; }
+        .image-gear { width: 42px; height: 42px; border-radius: 10px; background: rgba(18, 18, 22, 0.85); border: 1px solid rgba(139, 92, 246, 0.3); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; padding: 0; }
+        .image-gear svg { width: 20px; height: 20px; fill: none; stroke: #c4b5fd; stroke-width: 1.8; }
+        .ratio-modal { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.7); display: none; align-items: center; justify-content: center; z-index: 110; }
+        .ratio-modal.visible { display: flex; }
+        .ratio-modal-inner { background: rgba(30, 30, 36, 0.98); border: 1px solid rgba(139, 92, 246, 0.35); border-radius: 16px; padding: 20px; max-width: 300px; width: 100%; }
+        .ratio-modal-title { font-size: 16px; font-weight: 700; margin-bottom: 14px; color: #e8e8ed; }
+        .ratio-option { padding: 10px; border-radius: 10px; background: rgba(18, 18, 22, 0.85); border: 1px solid rgba(139, 92, 246, 0.3); color: #c4b5fd; font-weight: 600; margin-bottom: 8px; cursor: pointer; text-align: center; }
+        .ratio-option.selected { background: rgba(139, 92, 246, 0.3); border-color: #8B5CF6; color: #fff; }
+
+        /* Game screens */
+        .game-screen { position: absolute; inset: 0; background: #121216; display: none; flex-direction: column; z-index: 20; }
         .game-screen.visible { display: flex; }
-        .game-header {
-            display: flex; align-items: center; justify-content: space-between;
-            padding: 12px 16px;
-            background: rgba(30, 30, 36, 0.95);
-            border-bottom: 1px solid rgba(139, 92, 246, 0.25);
-        }
+        .game-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: rgba(30, 30, 36, 0.95); border-bottom: 1px solid rgba(139, 92, 246, 0.25); }
         .game-title { font-size: 16px; font-weight: 800; color: #c4b5fd; }
-        .game-close {
-            width: 36px; height: 36px; border-radius: 10px;
-            background: rgba(18, 18, 22, 0.9);
-            border: 1px solid rgba(139, 92, 246, 0.3);
-            display: flex; align-items: center; justify-content: center;
-            cursor: pointer; padding: 0;
-        }
+        .game-close { width: 36px; height: 36px; border-radius: 10px; background: rgba(18, 18, 22, 0.9); border: 1px solid rgba(139, 92, 246, 0.3); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
         .game-close svg { width: 18px; height: 18px; fill: none; stroke: #c4b5fd; stroke-width: 2; stroke-linecap: round; }
         .game-body { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
 
         /* Drawer */
-        .drawer-overlay {
-            position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
-            backdrop-filter: blur(4px); z-index: 95; display: none;
-        }
+        .drawer-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(4px); z-index: 95; display: none; }
         .drawer-overlay.visible { display: block; }
-        .drawer {
-            position: fixed; top: 0; left: 0; bottom: 0; width: 260px;
-            background: rgba(24, 24, 30, 0.98);
-            backdrop-filter: blur(20px);
-            border-right: 1px solid rgba(139, 92, 246, 0.3);
-            z-index: 96; transform: translateX(-100%);
-            transition: transform 0.28s ease;
-            display: flex; flex-direction: column; padding: 20px 14px;
-            overflow-y: auto;
-        }
+        .drawer { position: fixed; top: 0; left: 0; bottom: 0; width: 260px; background: rgba(24, 24, 30, 0.98); backdrop-filter: blur(20px); border-right: 1px solid rgba(139, 92, 246, 0.3); z-index: 96; transform: translateX(-100%); transition: transform 0.28s ease; display: flex; flex-direction: column; padding: 20px 14px; overflow-y: auto; }
         .drawer.visible { transform: translateX(0); }
-        .drawer-title {
-            font-size: 17px; font-weight: 800;
-            background: linear-gradient(135deg, #c084fc, #A855F7, #8B5CF6);
-            -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
-            padding: 4px 10px 18px 10px;
-            border-bottom: 1px solid rgba(139, 92, 246, 0.2);
-            margin-bottom: 12px;
-        }
-        .drawer-item {
-            display: flex; align-items: center; gap: 12px;
-            padding: 14px 12px; border-radius: 12px;
-            color: #e8e8ed; font-size: 14px; font-weight: 600;
-            cursor: pointer; margin-bottom: 4px;
-        }
-        .drawer-item:active { background: rgba(139, 92, 246, 0.2); }
+        .drawer-title { font-size: 17px; font-weight: 800; background: linear-gradient(135deg, #c084fc, #A855F7, #8B5CF6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; padding: 4px 10px 18px 10px; border-bottom: 1px solid rgba(139, 92, 246, 0.2); margin-bottom: 12px; }
+        .drawer-item { display: flex; align-items: center; gap: 12px; padding: 14px 12px; border-radius: 12px; color: #e8e8ed; font-size: 14px; font-weight: 600; cursor: pointer; margin-bottom: 4px; }
         .drawer-item.active { background: rgba(139, 92, 246, 0.25); color: #c4b5fd; }
         .drawer-item svg { width: 20px; height: 20px; fill: none; stroke: #c4b5fd; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 
-        /* Modal */
-        .modal-overlay {
-            position: fixed; inset: 0;
-            background: rgba(0, 0, 0, 0.7);
-            backdrop-filter: blur(6px);
-            display: none; align-items: flex-start; justify-content: center;
-            z-index: 100; padding: 20px 16px; overflow-y: auto;
-        }
+        /* Modals */
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(6px); display: none; align-items: flex-start; justify-content: center; z-index: 100; padding: 20px 16px; overflow-y: auto; }
         .modal-overlay.visible { display: flex; }
-        .modal {
-            width: 100%; max-width: 380px;
-            background: rgba(30, 30, 36, 0.97);
-            backdrop-filter: blur(18px);
-            border: 1px solid rgba(139, 92, 246, 0.35);
-            border-radius: 20px; padding: 20px;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
-            margin-top: 10px; margin-bottom: 20px;
-        }
+        .modal { width: 100%; max-width: 380px; background: rgba(30, 30, 36, 0.97); backdrop-filter: blur(18px); border: 1px solid rgba(139, 92, 246, 0.35); border-radius: 20px; padding: 20px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7); margin-top: 10px; margin-bottom: 20px; }
         .modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
         .modal-title { font-size: 18px; font-weight: 700; color: #e8e8ed; }
-        .modal-close {
-            width: 32px; height: 32px; border-radius: 10px;
-            background: rgba(18, 18, 22, 0.8);
-            border: 1px solid rgba(139, 92, 246, 0.25);
-            display: flex; align-items: center; justify-content: center;
-            cursor: pointer; padding: 0;
-        }
+        .modal-close { width: 32px; height: 32px; border-radius: 10px; background: rgba(18, 18, 22, 0.8); border: 1px solid rgba(139, 92, 246, 0.25); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
         .modal-close svg { width: 16px; height: 16px; fill: none; stroke: #c4b5fd; stroke-width: 2; stroke-linecap: round; }
-
         .key-section { margin-bottom: 14px; }
         .key-label { font-size: 12px; font-weight: 600; color: #c4b5fd; margin-bottom: 6px; display: block; }
-        .key-label .optional-tag { color: rgba(232, 232, 237, 0.4); font-weight: 400; font-size: 11px; }
         .key-input-row { display: flex; gap: 8px; align-items: center; }
         .key-input-wrap { flex: 1; position: relative; display: flex; align-items: center; }
-        .key-input {
-            width: 100%; background: rgba(18, 18, 22, 0.9);
-            border: 1px solid rgba(139, 92, 246, 0.3);
-            border-radius: 10px; padding: 10px 38px 10px 12px;
-            color: #e8e8ed; font-size: 12px; outline: none;
-        }
-        .key-input:focus { border-color: #8B5CF6; }
+        .key-input { width: 100%; background: rgba(18, 18, 22, 0.9); border: 1px solid rgba(139, 92, 246, 0.3); border-radius: 10px; padding: 10px 38px 10px 12px; color: #e8e8ed; font-size: 12px; outline: none; }
         .eye-btn { position: absolute; right: 8px; background: none; border: none; cursor: pointer; padding: 4px; }
         .eye-btn svg { width: 18px; height: 18px; fill: none; stroke: rgba(232, 232, 237, 0.5); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-        .eye-btn.active svg { stroke: #A855F7; }
-        .save-key-btn {
-            background: linear-gradient(135deg, #8B5CF6, #A855F7);
-            border: none; border-radius: 10px;
-            padding: 10px 14px; color: #fff;
-            font-size: 12px; font-weight: 600; cursor: pointer;
-            white-space: nowrap; min-width: 62px;
-        }
+        .save-key-btn { background: linear-gradient(135deg, #8B5CF6, #A855F7); border: none; border-radius: 10px; padding: 10px 14px; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; min-width: 62px; }
         .save-key-btn.saved { background: linear-gradient(135deg, #22c55e, #16a34a); }
         .divider { height: 1px; background: rgba(139, 92, 246, 0.2); margin: 16px 0; }
-        .debug-tools-row { display: flex; gap: 10px; margin-bottom: 10px; }
-        .debug-tools-row .pill-btn { flex: 1; }
-        .pill-btn {
-            background: rgba(18, 18, 22, 0.85);
-            border: 1px solid rgba(139, 92, 246, 0.35);
-            color: #c4b5fd; font-size: 12px; font-weight: 600;
-            padding: 9px 14px; border-radius: 10px; cursor: pointer;
-        }
-        .pill-btn:active { background: rgba(139, 92, 246, 0.25); }
-        .debug-log {
-            max-height: 140px; overflow-y: auto;
-            background: rgba(0, 0, 0, 0.72);
-            border: 1px solid rgba(139, 92, 246, 0.3);
-            border-radius: 10px; padding: 8px;
-            font-family: 'Courier New', monospace; font-size: 10.5px;
-            line-height: 1.45; color: #c4b5fd; display: none;
-        }
+        .pill-btn { background: rgba(18, 18, 22, 0.85); border: 1px solid rgba(139, 92, 246, 0.35); color: #c4b5fd; font-size: 12px; font-weight: 600; padding: 9px 14px; border-radius: 10px; cursor: pointer; }
+        .debug-log { max-height: 140px; overflow-y: auto; background: rgba(0, 0, 0, 0.72); border: 1px solid rgba(139, 92, 246, 0.3); border-radius: 10px; padding: 8px; font-family: 'Courier New', monospace; font-size: 10.5px; line-height: 1.45; color: #c4b5fd; display: none; }
         .debug-log.visible { display: block; }
-        .debug-log .log-line { word-break: break-all; }
 
-        /* Fake call screen */
-        .fakecall-screen {
-            position: absolute; inset: 0;
-            background: linear-gradient(180deg, #0f172a, #1e293b, #334155);
-            z-index: 120; display: none; flex-direction: column;
-            align-items: center; justify-content: space-between;
-            padding: 60px 24px 48px;
-        }
-        .fakecall-screen.visible { display: flex; }
-        .fc-caller {
-            font-size: 28px; font-weight: 800; color: #fff;
-            text-align: center; margin-top: 20px;
-        }
-        .fc-status { font-size: 14px; color: rgba(255, 255, 255, 0.7); margin-top: 8px; }
-        .fc-avatar {
-            width: 120px; height: 120px; border-radius: 50%;
-            background: rgba(255, 255, 255, 0.15);
-            border: 3px solid rgba(255, 255, 255, 0.3);
-            display: flex; align-items: center; justify-content: center;
-            font-size: 48px; font-weight: 800; color: #fff;
-            margin-top: 40px;
-        }
-        .fc-actions { display: flex; gap: 60px; margin-bottom: 20px; }
-        .fc-btn {
-            width: 72px; height: 72px; border-radius: 50%;
-            border: none; cursor: pointer;
-            display: flex; align-items: center; justify-content: center;
-        }
-        .fc-btn svg { width: 32px; height: 32px; fill: #fff; stroke: #fff; stroke-width: 2; }
-        .fc-accept { background: #16a34a; }
-        .fc-decline { background: #dc2626; }
+        /* History save popup */
+        .history-popup { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75); display: none; align-items: center; justify-content: center; z-index: 120; }
+        .history-popup.visible { display: flex; }
+        .history-popup-inner { background: rgba(30, 30, 36, 0.98); border: 1px solid rgba(139, 92, 246, 0.35); border-radius: 18px; padding: 22px; max-width: 320px; width: 100%; text-align: center; }
+        .history-popup-title { font-size: 16px; font-weight: 700; color: #e8e8ed; margin-bottom: 14px; }
+        .history-popup-actions { display: flex; gap: 12px; justify-content: center; margin-top: 14px; }
+
+        /* Urgent Call Full-screen */
+        .urgent-call-screen { position: fixed; inset: 0; background: linear-gradient(180deg, #0f172a, #1e293b, #334155); z-index: 150; display: none; flex-direction: column; align-items: center; justify-content: space-between; padding: 80px 24px 56px; }
+        .urgent-call-screen.visible { display: flex; }
+        .uc-avatar { width: 140px; height: 140px; border-radius: 50%; background: rgba(255, 255, 255, 0.15); border: 3px solid rgba(255, 255, 255, 0.3); display: flex; align-items: center; justify-content: center; font-size: 52px; font-weight: 800; color: #fff; margin-bottom: 30px; }
+        .uc-caller { font-size: 32px; font-weight: 800; color: #fff; text-align: center; }
+        .uc-status { font-size: 15px; color: rgba(255, 255, 255, 0.7); margin-top: 10px; }
+        .uc-actions { display: flex; gap: 70px; }
+        .uc-btn { width: 78px; height: 78px; border-radius: 50%; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+        .uc-btn svg { width: 34px; height: 34px; fill: #fff; stroke: #fff; stroke-width: 2; }
+        .uc-accept { background: #16a34a; }
+        .uc-decline { background: #dc2626; }
     </style>
 </head>
 <body>
 
-<div class="top-bar">
+<div class="top-bar" id="topBar">
     <button class="hamburger-btn" id="hamburgerBtn" aria-label="Menu">
-        <svg viewBox="0 0 24 24">
-            <line x1="3" y1="6" x2="21" y2="6"/>
-            <line x1="3" y1="12" x2="21" y2="12"/>
-            <line x1="3" y1="18" x2="21" y2="18"/>
-        </svg>
+        <svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
     <div class="brand-wrap">
         <div class="app-title">Aura Assistant</div>
@@ -383,7 +193,7 @@
 
 <div class="main-stage">
 
-    <!-- 1. Voice Assistant -->
+    <!-- 1. Voice -->
     <div class="view active" id="voiceView">
         <div class="voice-center">
             <div class="orb-container">
@@ -391,29 +201,27 @@
                 <div class="orb-ring" id="ring2"></div>
                 <div class="orb idle" id="orb"></div>
             </div>
+            <div class="webcam-preview-box" id="webcamPreview">
+                <div class="cam-label" id="camLabel">Camera ON</div>
+            </div>
         </div>
         <div class="voice-bottom">
             <div class="status-text" id="statusText">Tap Start to begin</div>
             <div class="call-controls">
                 <button class="call-btn" id="micMuteBtn" aria-label="Mic Mute">
-                    <svg viewBox="0 0 24 24">
-                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-                        <line x1="12" y1="19" x2="12" y2="23"/>
-                        <line x1="8" y1="23" x2="16" y2="23"/>
-                    </svg>
-                </button>
-                <button class="call-btn end" id="endCallBtn" aria-label="End Call">
-                    <svg viewBox="0 0 24 24">
-                        <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
-                    </svg>
+                    <svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
                 </button>
                 <button class="call-btn" id="speakerMuteBtn" aria-label="Speaker Mute">
-                    <svg viewBox="0 0 24 24">
-                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
-                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
-                    </svg>
+                    <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                </button>
+                <button class="call-btn" id="webcamBtn" aria-label="Webcam Toggle">
+                    <svg viewBox="0 0 24 24"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                </button>
+                <button class="call-btn camera-flip-disabled" id="flipCamBtn" aria-label="Flip Camera" disabled>
+                    <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                </button>
+                <button class="call-btn end" id="endCallBtn" aria-label="End Call">
+                    <svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
                 </button>
             </div>
             <button id="toggleBtn" class="toggle-btn">Start Assistant</button>
@@ -437,69 +245,79 @@
         </div>
     </div>
 
-    <!-- 3. Games Arcade -->
-    <div class="view" id="gamesView">
+    <!-- 3. Video Studio -->
+    <div class="view" id="videoView">
         <div class="section-header">
-            <div class="section-title">Games Arcade</div>
+            <div class="section-title">Video Studio</div>
         </div>
+        <div class="video-stage" id="videoStage">
+            <video id="videoPreview" controls style="max-width:100%;max-height:100%;display:none;"></video>
+            <div id="videoEmptyMsg" style="color:rgba(232,232,237,0.4);font-size:14px;text-align:center;padding:24px;">Pick a video to start editing. Then ask Aura:<br/>"trim 0-10" / "9:16" / "filter bw" / "text Made by Ahmad"</div>
+        </div>
+        <div class="video-toolbar">
+            <button class="pill-btn" id="pickVideoBtn">Pick Video</button>
+            <button class="pill-btn" id="saveVideoBtn" style="display:none;">Save to Gallery</button>
+        </div>
+        <input type="file" id="videoFileInput" accept="video/*" style="display:none;" />
+    </div>
+
+    <!-- 4. Games -->
+    <div class="view" id="gamesView">
+        <div class="section-header"><div class="section-title">Games Arcade</div></div>
         <div class="list-container" id="gamesList"></div>
     </div>
 
-    <!-- 4. My Notes -->
+    <!-- 5. Notes -->
     <div class="view" id="notesView">
-        <div class="section-header">
-            <div class="section-title">My Notes</div>
-        </div>
+        <div class="section-header"><div class="section-title">My Notes</div></div>
         <div class="list-container" id="notesList"></div>
     </div>
 
-    <!-- 5. My Reminders -->
+    <!-- 6. Reminders -->
     <div class="view" id="remindersView">
-        <div class="section-header">
-            <div class="section-title">My Reminders</div>
-        </div>
+        <div class="section-header"><div class="section-title">My Reminders</div></div>
         <div class="list-container" id="remindersList"></div>
     </div>
 
-    <!-- 6. Fake Call Rescue -->
+    <!-- 7. Urgent Call -->
     <div class="view" id="fakecallView">
-        <div class="section-header">
-            <div class="section-title">Fake Call Rescue</div>
-        </div>
+        <div class="section-header"><div class="section-title">Urgent Call Rescue</div></div>
         <div class="list-container">
             <div class="card" id="fakeCallCard">
                 <div class="card-top">
-                    <div class="card-icon">
-                        <svg viewBox="0 0 24 24">
-                            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
-                        </svg>
-                    </div>
-                    <div class="card-info">
-                        <div class="card-name">Trigger Fake Call Now</div>
-                        <div class="card-meta">Play ringtone & show incoming call</div>
+                    <div class="card-icon"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></div>
+                    <div class="card-info"><div class="card-name">Trigger Fake Call Now</div><div class="card-meta">Play ringtone & show incoming call</div></div>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-top">
+                    <div class="card-info" style="width:100%;">
+                        <div class="card-name" style="margin-bottom:8px;">Auto-Trigger After Seconds</div>
+                        <div class="key-input-row">
+                            <div class="key-input-wrap"><input type="number" id="urgentTimerInput" class="key-input" placeholder="e.g. 20" /></div>
+                            <button class="save-key-btn" id="saveUrgentTimerBtn">Save</button>
+                        </div>
+                        <div class="card-meta" style="margin-top:6px;">Will auto-trigger Urgent Call after N seconds</div>
                     </div>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- 7. Settings -->
+    <!-- 8. History -->
+    <div class="view" id="historyView">
+        <div class="section-header"><div class="section-title">History</div></div>
+        <div class="list-container" id="historyList"></div>
+    </div>
+
+    <!-- 9. Settings -->
     <div class="view" id="settingsView">
-        <div class="section-header">
-            <div class="section-title">Settings</div>
-        </div>
+        <div class="section-header"><div class="section-title">Settings</div></div>
         <div class="list-container">
             <div class="card" id="openApiKeysCard">
                 <div class="card-top">
-                    <div class="card-icon">
-                        <svg viewBox="0 0 24 24">
-                            <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
-                        </svg>
-                    </div>
-                    <div class="card-info">
-                        <div class="card-name">Your API Keys</div>
-                        <div class="card-meta">Voice, Brain, Backup (Groq/OpenRouter)</div>
-                    </div>
+                    <div class="card-icon"><svg viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></div>
+                    <div class="card-info"><div class="card-name">Your API Keys</div><div class="card-meta">Voice, Brain, Backup, Pollinations</div></div>
                 </div>
             </div>
             <div class="card">
@@ -507,9 +325,7 @@
                     <div class="card-info" style="width:100%;">
                         <div class="card-name" style="margin-bottom:8px;">Urgent Call Caller Name</div>
                         <div class="key-input-row">
-                            <div class="key-input-wrap">
-                                <input type="text" id="callerNameInput" class="key-input" placeholder="Urgent Client" autocomplete="off" />
-                            </div>
+                            <div class="key-input-wrap"><input type="text" id="callerNameInput" class="key-input" placeholder="Urgent Client" /></div>
                             <button class="save-key-btn" id="saveCallerNameBtn">Save</button>
                         </div>
                     </div>
@@ -519,9 +335,9 @@
                 <div class="card-top">
                     <div class="card-info" style="width:100%;">
                         <div class="card-name" style="margin-bottom:8px;">Diagnostics</div>
-                        <div class="debug-tools-row">
-                            <button id="testTapBtn" class="pill-btn">Test Tap</button>
-                            <button id="logsBtn" class="pill-btn">Toggle Logs</button>
+                        <div class="debug-tools-row" style="display:flex;gap:10px;margin-bottom:10px;">
+                            <button id="testTapBtn" class="pill-btn" style="flex:1;">Test Tap</button>
+                            <button id="logsBtn" class="pill-btn" style="flex:1;">Toggle Logs</button>
                         </div>
                         <div class="debug-log" id="debugLog"></div>
                     </div>
@@ -530,101 +346,60 @@
         </div>
     </div>
 
+    <!-- 10. Image Creation -->
+    <div class="view" id="imageView">
+        <div class="section-header"><div class="section-title">Image Creation</div></div>
+        <div class="image-stage" id="imageStage">
+            <div class="image-empty" id="imageEmptyMsg">Describe an image below and tap Send. Or say "Aura, ek car ki tasweer banao Pakistani road par"</div>
+        </div>
+        <div class="image-dock">
+            <input type="text" id="imagePromptInput" class="image-input" placeholder="Prompt (English)..." />
+            <button class="image-gear" id="imageGearBtn" aria-label="Aspect Ratio">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+            <button class="image-send" id="imageSendBtn">Send</button>
+        </div>
+        <div style="padding:10px 14px; background:rgba(30,30,36,0.95); display:none;" id="imageDownloadRow">
+            <button class="pill-btn" id="imageDownloadBtn" style="width:100%;">Download to Gallery</button>
+        </div>
+    </div>
+
     <!-- Game Overlay -->
     <div class="game-screen" id="gameScreen">
         <div class="game-header">
             <div class="game-title" id="gameTitle">Game</div>
-            <button class="game-close" id="gameCloseBtn" aria-label="Close">
-                <svg viewBox="0 0 24 24">
-                    <line x1="18" y1="6" x2="6" y2="18"/>
-                    <line x1="6" y1="6" x2="18" y2="18"/>
-                </svg>
-            </button>
+            <button class="game-close" id="gameCloseBtn" aria-label="Close"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <div class="game-body" id="gameBody"></div>
     </div>
 
-    <!-- Fake Call Screen -->
-    <div class="fakecall-screen" id="fakecallScreen">
-        <div>
-            <div class="fc-avatar" id="fcAvatar">U</div>
-            <div class="fc-caller" id="fcCaller">Urgent Client</div>
-            <div class="fc-status" id="fcStatus">Incoming call...</div>
-        </div>
-        <div class="fc-actions">
-            <button class="fc-btn fc-decline" id="fcDecline">
-                <svg viewBox="0 0 24 24">
-                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
-                </svg>
-            </button>
-            <button class="fc-btn fc-accept" id="fcAccept">
-                <svg viewBox="0 0 24 24">
-                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
-                </svg>
-            </button>
-        </div>
-    </div>
+</div>
 
+<!-- Aspect Ratio Modal -->
+<div class="ratio-modal" id="ratioModal">
+    <div class="ratio-modal-inner">
+        <div class="ratio-modal-title">Aspect Ratio</div>
+        <div class="ratio-option" data-ratio="1:1">1:1 (Square)</div>
+        <div class="ratio-option" data-ratio="16:9">16:9 (Landscape)</div>
+        <div class="ratio-option" data-ratio="9:16">9:16 (Portrait)</div>
+        <div class="ratio-option" data-ratio="4:5">4:5 (Portrait 4:5)</div>
+    </div>
 </div>
 
 <!-- Drawer -->
 <div class="drawer-overlay" id="drawerOverlay"></div>
 <div class="drawer" id="drawer">
     <div class="drawer-title">Aura Assistant</div>
-    <div class="drawer-item active" id="drawerVoice">
-        <svg viewBox="0 0 24 24">
-            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-            <line x1="12" y1="19" x2="12" y2="23"/>
-            <line x1="8" y1="23" x2="16" y2="23"/>
-        </svg>
-        Voice Assistant
-    </div>
-    <div class="drawer-item" id="drawerStudio">
-        <svg viewBox="0 0 24 24">
-            <rect x="2" y="3" width="20" height="14" rx="2"/>
-            <line x1="8" y1="21" x2="16" y2="21"/>
-            <line x1="12" y1="17" x2="12" y2="21"/>
-        </svg>
-        Live Web Studio
-    </div>
-    <div class="drawer-item" id="drawerGames">
-        <svg viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="10"/>
-            <line x1="8" y1="12" x2="16" y2="12"/>
-            <line x1="12" y1="8" x2="12" y2="16"/>
-        </svg>
-        Games Arcade
-    </div>
-    <div class="drawer-item" id="drawerNotes">
-        <svg viewBox="0 0 24 24">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-            <polyline points="14 2 14 8 20 8"/>
-            <line x1="16" y1="13" x2="8" y2="13"/>
-            <line x1="16" y1="17" x2="8" y2="17"/>
-        </svg>
-        My Notes
-    </div>
-    <div class="drawer-item" id="drawerReminders">
-        <svg viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="10"/>
-            <polyline points="12 6 12 12 16 14"/>
-        </svg>
-        My Reminders
-    </div>
-    <div class="drawer-item" id="drawerFakecall">
-        <svg viewBox="0 0 24 24">
-            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
-        </svg>
-        Fake Call Rescue
-    </div>
-    <div class="drawer-item" id="drawerSettings">
-        <svg viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-        </svg>
-        Settings
-    </div>
+    <div class="drawer-item active" id="drawerVoice"><svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>Voice Assistant</div>
+    <div class="drawer-item" id="drawerStudio"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>Live Web Studio</div>
+    <div class="drawer-item" id="drawerVideo"><svg viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>Video Studio</div>
+    <div class="drawer-item" id="drawerGames"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="12" y1="8" x2="12" y2="16"/></svg>Games Arcade</div>
+    <div class="drawer-item" id="drawerImage"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>Image Creation</div>
+    <div class="drawer-item" id="drawerNotes"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>My Notes</div>
+    <div class="drawer-item" id="drawerReminders"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>My Reminders</div>
+    <div class="drawer-item" id="drawerFakecall"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>Urgent Call</div>
+    <div class="drawer-item" id="drawerHistory"><svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/><polyline points="12 7 12 12 15 14"/></svg>History</div>
+    <div class="drawer-item" id="drawerSettings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</div>
 </div>
 
 <!-- API Keys Modal -->
@@ -632,58 +407,61 @@
     <div class="modal">
         <div class="modal-header">
             <div class="modal-title">Your API Keys</div>
-            <button class="modal-close" id="modalClose" aria-label="Close">
-                <svg viewBox="0 0 24 24">
-                    <line x1="18" y1="6" x2="6" y2="18"/>
-                    <line x1="6" y1="6" x2="18" y2="18"/>
-                </svg>
-            </button>
+            <button class="modal-close" id="modalClose" aria-label="Close"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <div class="key-section">
             <label class="key-label">Aura Voice API <span style="color:#ef4444;font-size:10px;">(Required)</span></label>
             <div class="key-input-row">
-                <div class="key-input-wrap">
-                    <input type="password" id="voiceKeyInput" class="key-input" placeholder="Gemini 4 Live key" autocomplete="off" />
-                    <button class="eye-btn" data-target="voiceKeyInput" aria-label="Toggle visibility">
-                        <svg viewBox="0 0 24 24">
-                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                            <circle cx="12" cy="12" r="3"/>
-                        </svg>
-                    </button>
-                </div>
+                <div class="key-input-wrap"><input type="password" id="voiceKeyInput" class="key-input" placeholder="Gemini 4 Live key" /><button class="eye-btn" data-target="voiceKeyInput"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
                 <button class="save-key-btn" data-key="voice">Save</button>
             </div>
         </div>
         <div class="key-section">
             <label class="key-label">Aura Brain API <span style="color:#ef4444;font-size:10px;">(Required)</span></label>
             <div class="key-input-row">
-                <div class="key-input-wrap">
-                    <input type="password" id="brainKeyInput" class="key-input" placeholder="Primary Vision key" autocomplete="off" />
-                    <button class="eye-btn" data-target="brainKeyInput" aria-label="Toggle visibility">
-                        <svg viewBox="0 0 24 24">
-                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                            <circle cx="12" cy="12" r="3"/>
-                        </svg>
-                    </button>
-                </div>
+                <div class="key-input-wrap"><input type="password" id="brainKeyInput" class="key-input" placeholder="Primary Vision key" /><button class="eye-btn" data-target="brainKeyInput"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
                 <button class="save-key-btn" data-key="brain">Save</button>
             </div>
         </div>
         <div class="key-section">
-            <label class="key-label">Optional API (Brain) <span class="optional-tag">(Groq/OpenRouter)</span></label>
+            <label class="key-label">Optional API (Brain) <span style="color:rgba(232,232,237,0.4);font-size:11px;">(Groq/OpenRouter)</span></label>
             <div class="key-input-row">
-                <div class="key-input-wrap">
-                    <input type="password" id="backupKeyInput" class="key-input" placeholder="Backup Vision key" autocomplete="off" />
-                    <button class="eye-btn" data-target="backupKeyInput" aria-label="Toggle visibility">
-                        <svg viewBox="0 0 24 24">
-                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                            <circle cx="12" cy="12" r="3"/>
-                        </svg>
-                    </button>
-                </div>
+                <div class="key-input-wrap"><input type="password" id="backupKeyInput" class="key-input" placeholder="Backup Vision key" /><button class="eye-btn" data-target="backupKeyInput"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
                 <button class="save-key-btn" data-key="backup">Save</button>
             </div>
         </div>
+        <div class="key-section">
+            <label class="key-label">Pollinations API <span style="color:rgba(232,232,237,0.4);font-size:11px;">(Image Creation)</span></label>
+            <div class="key-input-row">
+                <div class="key-input-wrap"><input type="password" id="pollinationsKeyInput" class="key-input" placeholder="Pollinations API key" /><button class="eye-btn" data-target="pollinationsKeyInput"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+                <button class="save-key-btn" data-key="pollinations">Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- History save popup -->
+<div class="history-popup" id="historyPopup">
+    <div class="history-popup-inner">
+        <div class="history-popup-title" id="historyPopupTitle">Save History?</div>
+        <input type="text" id="historyNameInput" class="key-input" placeholder="Chat Name" style="display:none;margin-top:10px;" />
+        <div class="history-popup-actions">
+            <button class="pill-btn" id="historyYesBtn">Yes</button>
+            <button class="pill-btn" id="historyNoBtn">No</button>
+        </div>
+    </div>
+</div>
+
+<!-- Urgent Call Full-screen -->
+<div class="urgent-call-screen" id="urgentCallScreen">
+    <div style="text-align:center;">
+        <div class="uc-avatar" id="ucAvatar">U</div>
+        <div class="uc-caller" id="ucCaller">Urgent Client</div>
+        <div class="uc-status" id="ucStatus">Incoming call...</div>
+    </div>
+    <div class="uc-actions">
+        <button class="uc-btn uc-decline" id="ucDecline"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></button>
+        <button class="uc-btn uc-accept" id="ucAccept"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></button>
     </div>
 </div>
 
@@ -691,115 +469,72 @@
 (function () {
     'use strict';
 
+    const $ = id => document.getElementById(id);
+
     // Elements
-    const statusDot = document.getElementById('statusDot');
-    const orb = document.getElementById('orb');
-    const ring1 = document.getElementById('ring1');
-    const ring2 = document.getElementById('ring2');
-    const statusText = document.getElementById('statusText');
-    const toggleBtn = document.getElementById('toggleBtn');
-    const micMuteBtn = document.getElementById('micMuteBtn');
-    const speakerMuteBtn = document.getElementById('speakerMuteBtn');
-    const endCallBtn = document.getElementById('endCallBtn');
+    const topBar = $('topBar'), statusDot = $('statusDot'), orb = $('orb'), ring1 = $('ring1'), ring2 = $('ring2');
+    const statusText = $('statusText'), toggleBtn = $('toggleBtn');
+    const micMuteBtn = $('micMuteBtn'), speakerMuteBtn = $('speakerMuteBtn'), webcamBtn = $('webcamBtn'), flipCamBtn = $('flipCamBtn'), endCallBtn = $('endCallBtn');
+    const webcamPreview = $('webcamPreview'), camLabel = $('camLabel');
 
-    const hamburgerBtn = document.getElementById('hamburgerBtn');
-    const drawer = document.getElementById('drawer');
-    const drawerOverlay = document.getElementById('drawerOverlay');
-    const drawerVoice = document.getElementById('drawerVoice');
-    const drawerStudio = document.getElementById('drawerStudio');
-    const drawerGames = document.getElementById('drawerGames');
-    const drawerNotes = document.getElementById('drawerNotes');
-    const drawerReminders = document.getElementById('drawerReminders');
-    const drawerFakecall = document.getElementById('drawerFakecall');
-    const drawerSettings = document.getElementById('drawerSettings');
+    const hamburgerBtn = $('hamburgerBtn'), drawer = $('drawer'), drawerOverlay = $('drawerOverlay');
+    const drawerVoice = $('drawerVoice'), drawerStudio = $('drawerStudio'), drawerVideo = $('drawerVideo'), drawerGames = $('drawerGames'), drawerImage = $('drawerImage'), drawerNotes = $('drawerNotes'), drawerReminders = $('drawerReminders'), drawerFakecall = $('drawerFakecall'), drawerHistory = $('drawerHistory'), drawerSettings = $('drawerSettings');
 
-    const voiceView = document.getElementById('voiceView');
-    const studioView = document.getElementById('studioView');
-    const gamesView = document.getElementById('gamesView');
-    const notesView = document.getElementById('notesView');
-    const remindersView = document.getElementById('remindersView');
-    const fakecallView = document.getElementById('fakecallView');
-    const settingsView = document.getElementById('settingsView');
+    const voiceView = $('voiceView'), studioView = $('studioView'), videoView = $('videoView'), gamesView = $('gamesView'), notesView = $('notesView'), remindersView = $('remindersView'), fakecallView = $('fakecallView'), historyView = $('historyView'), settingsView = $('settingsView'), imageView = $('imageView');
 
-    const studioMenuBtn = document.getElementById('studioMenuBtn');
-    const previewToggleBtn = document.getElementById('previewToggleBtn');
-    const codeToggleBtn = document.getElementById('codeToggleBtn');
-    const downloadHtmlBtn = document.getElementById('downloadHtmlBtn');
-    const resetHtmlBtn = document.getElementById('resetHtmlBtn');
-    const studioBanner = document.getElementById('studioBanner');
-    const studioFrame = document.getElementById('studioFrame');
-    const studioCodeView = document.getElementById('studioCodeView');
+    const studioMenuBtn = $('studioMenuBtn'), previewToggleBtn = $('previewToggleBtn'), codeToggleBtn = $('codeToggleBtn'), downloadHtmlBtn = $('downloadHtmlBtn'), resetHtmlBtn = $('resetHtmlBtn'), studioBanner = $('studioBanner'), studioFrame = $('studioFrame'), studioCodeView = $('studioCodeView');
+    const modalOverlay = $('modalOverlay'), modalClose = $('modalClose');
+    const voiceKeyInput = $('voiceKeyInput'), brainKeyInput = $('brainKeyInput'), backupKeyInput = $('backupKeyInput'), pollinationsKeyInput = $('pollinationsKeyInput');
+    const testTapBtn = $('testTapBtn'), logsBtn = $('logsBtn'), debugLog = $('debugLog');
+    const callerNameInput = $('callerNameInput'), saveCallerNameBtn = $('saveCallerNameBtn'), openApiKeysCard = $('openApiKeysCard');
 
-    const modalOverlay = document.getElementById('modalOverlay');
-    const modalClose = document.getElementById('modalClose');
-    const voiceKeyInput = document.getElementById('voiceKeyInput');
-    const brainKeyInput = document.getElementById('brainKeyInput');
-    const backupKeyInput = document.getElementById('backupKeyInput');
-    const testTapBtn = document.getElementById('testTapBtn');
-    const logsBtn = document.getElementById('logsBtn');
-    const debugLog = document.getElementById('debugLog');
-    const callerNameInput = document.getElementById('callerNameInput');
-    const saveCallerNameBtn = document.getElementById('saveCallerNameBtn');
-    const openApiKeysCard = document.getElementById('openApiKeysCard');
-    const fakeCallCard = document.getElementById('fakeCallCard');
+    const gamesList = $('gamesList'), notesList = $('notesList'), remindersList = $('remindersList'), historyList = $('historyList');
+    const gameScreen = $('gameScreen'), gameTitle = $('gameTitle'), gameBody = $('gameBody'), gameCloseBtn = $('gameCloseBtn');
 
-    const gamesList = document.getElementById('gamesList');
-    const notesList = document.getElementById('notesList');
-    const remindersList = document.getElementById('remindersList');
+    const fakeCallCard = $('fakeCallCard'), urgentTimerInput = $('urgentTimerInput'), saveUrgentTimerBtn = $('saveUrgentTimerBtn');
+    const urgentCallScreen = $('urgentCallScreen'), ucCaller = $('ucCaller'), ucAvatar = $('ucAvatar'), ucAccept = $('ucAccept'), ucDecline = $('ucDecline');
 
-    const gameScreen = document.getElementById('gameScreen');
-    const gameTitle = document.getElementById('gameTitle');
-    const gameBody = document.getElementById('gameBody');
-    const gameCloseBtn = document.getElementById('gameCloseBtn');
+    const videoFileInput = $('videoFileInput'), pickVideoBtn = $('pickVideoBtn'), saveVideoBtn = $('saveVideoBtn'), videoPreview = $('videoPreview'), videoEmptyMsg = $('videoEmptyMsg');
 
-    const fakecallScreen = document.getElementById('fakecallScreen');
-    const fcCaller = document.getElementById('fcCaller');
-    const fcAvatar = document.getElementById('fcAvatar');
-    const fcAccept = document.getElementById('fcAccept');
-    const fcDecline = document.getElementById('fcDecline');
+    const imagePromptInput = $('imagePromptInput'), imageGearBtn = $('imageGearBtn'), imageSendBtn = $('imageSendBtn'), imageStage = $('imageStage'), imageEmptyMsg = $('imageEmptyMsg'), imageDownloadRow = $('imageDownloadRow'), imageDownloadBtn = $('imageDownloadBtn');
+    const ratioModal = $('ratioModal');
+
+    const historyPopup = $('historyPopup'), historyYesBtn = $('historyYesBtn'), historyNoBtn = $('historyNoBtn'), historyNameInput = $('historyNameInput'), historyPopupTitle = $('historyPopupTitle');
 
     let isRunning = false;
     let currentSavedHtml = '';
+    let selectedAspect = '1:1';
+    let lastGeneratedImageUrl = '';
+    let webcamOn = false;
 
     const PLACEHOLDER_HTML = '<!DOCTYPE html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;font-family:-apple-system,sans-serif;background:#121216;color:#c4b5fd;"><div style="text-align:center;padding:24px;"><div style="font-size:22px;font-weight:800;margin-bottom:10px;">Live Web Studio</div><p style="font-size:14px;color:#a1a1aa;max-width:260px;margin:0 auto;line-height:1.6;">Ask Aura to create or update your website!</p></div></body></html>';
 
-    function setStatus(text, active) {
-        statusText.textContent = text;
-        statusText.className = 'status-text' + (active ? ' active' : '');
-    }
+    function setStatus(text, active) { statusText.textContent = text; statusText.className = 'status-text' + (active ? ' active' : ''); }
     function setDot(mode) { statusDot.className = 'status-dot' + (mode ? ' ' + mode : ''); }
-    function setOrbState(state) {
-        orb.className = 'orb ' + state;
-        ring1.classList.toggle('active', state === 'listening' || state === 'speaking');
-        ring2.classList.toggle('active', state === 'listening' || state === 'speaking');
-    }
-    function setButtonState(running) {
-        isRunning = running;
-        toggleBtn.textContent = running ? 'End Call' : 'Start Assistant';
-        toggleBtn.classList.toggle('running', running);
-    }
+    function setOrbState(state) { orb.className = 'orb ' + state; ring1.classList.toggle('active', state === 'listening' || state === 'speaking'); ring2.classList.toggle('active', state === 'listening' || state === 'speaking'); }
+    function setButtonState(running) { isRunning = running; toggleBtn.textContent = running ? 'End Call' : 'Start Assistant'; toggleBtn.classList.toggle('running', running); }
 
     function openDrawer() { drawer.classList.add('visible'); drawerOverlay.classList.add('visible'); }
     function closeDrawer() { drawer.classList.remove('visible'); drawerOverlay.classList.remove('visible'); }
 
     function showView(viewName) {
-        [voiceView, studioView, gamesView, notesView, remindersView, fakecallView, settingsView].forEach(v => v.classList.remove('active'));
-        [drawerVoice, drawerStudio, drawerGames, drawerNotes, drawerReminders, drawerFakecall, drawerSettings].forEach(v => v.classList.remove('active'));
+        [voiceView, studioView, videoView, gamesView, notesView, remindersView, fakecallView, historyView, settingsView, imageView].forEach(v => v.classList.remove('active'));
+        [drawerVoice, drawerStudio, drawerVideo, drawerGames, drawerImage, drawerNotes, drawerReminders, drawerFakecall, drawerHistory, drawerSettings].forEach(v => v.classList.remove('active'));
 
         if (viewName === 'studio') { studioView.classList.add('active'); drawerStudio.classList.add('active'); }
+        else if (viewName === 'video') { videoView.classList.add('active'); drawerVideo.classList.add('active'); }
         else if (viewName === 'games') { gamesView.classList.add('active'); drawerGames.classList.add('active'); renderGamesList(); }
+        else if (viewName === 'image') { imageView.classList.add('active'); drawerImage.classList.add('active'); }
         else if (viewName === 'notes') { notesView.classList.add('active'); drawerNotes.classList.add('active'); renderNotesList(); }
         else if (viewName === 'reminders') { remindersView.classList.add('active'); drawerReminders.classList.add('active'); renderRemindersList(); }
         else if (viewName === 'fakecall') { fakecallView.classList.add('active'); drawerFakecall.classList.add('active'); }
+        else if (viewName === 'history') { historyView.classList.add('active'); drawerHistory.classList.add('active'); renderHistoryList(); }
         else if (viewName === 'settings') { settingsView.classList.add('active'); drawerSettings.classList.add('active'); }
         else { voiceView.classList.add('active'); drawerVoice.classList.add('active'); }
-
         closeDrawer();
     }
 
-    window.__auraOpenSection = function (sectionName) {
-        showView(sectionName);
-    };
+    window.__auraOpenSection = function (sectionName) { showView(sectionName); };
 
     const IFRAME_LOCK_SCRIPT = '<script>' +
         'document.addEventListener("click", function(e) {' +
@@ -818,44 +553,44 @@
         if (!html) return PLACEHOLDER_HTML;
         const lower = html.toLowerCase();
         const bodyCloseIdx = lower.lastIndexOf('</body>');
-        if (bodyCloseIdx !== -1) {
-            return html.substring(0, bodyCloseIdx) + IFRAME_LOCK_SCRIPT + html.substring(bodyCloseIdx);
-        }
+        if (bodyCloseIdx !== -1) return html.substring(0, bodyCloseIdx) + IFRAME_LOCK_SCRIPT + html.substring(bodyCloseIdx);
         return html + IFRAME_LOCK_SCRIPT;
     }
 
-    function renderWebsiteInFrame(html) {
-        const safeHtml = injectLockScript(html || PLACEHOLDER_HTML);
-        studioFrame.srcdoc = safeHtml;
-        studioCodeView.textContent = html || PLACEHOLDER_HTML;
-    }
+    function renderWebsiteInFrame(html) { studioFrame.srcdoc = injectLockScript(html || PLACEHOLDER_HTML); studioCodeView.textContent = html || PLACEHOLDER_HTML; }
 
-    window.__auraAppendLog = function (msg) {
-        const line = document.createElement('div');
-        line.className = 'log-line';
-        line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
-        debugLog.appendChild(line);
-        debugLog.scrollTop = debugLog.scrollHeight;
-        while (debugLog.children.length > 60) debugLog.removeChild(debugLog.firstChild);
-    };
-    function appendLocalLog(msg) { window.__auraAppendLog(msg); }
+    window.__auraAppendLog = function (msg) { const line = document.createElement('div'); line.className = 'log-line'; line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg; debugLog.appendChild(line); debugLog.scrollTop = debugLog.scrollHeight; while (debugLog.children.length > 60) debugLog.removeChild(debugLog.firstChild); };
 
-    window.__auraPushWebsite = function (html) {
-        try {
-            currentSavedHtml = html;
-            renderWebsiteInFrame(html);
-            studioBanner.classList.remove('visible');
-            void studioBanner.offsetWidth;
-            studioBanner.classList.add('visible');
-            appendLocalLog('[Studio] Website updated (' + html.length + ' chars)');
-        } catch (e) { appendLocalLog('[Studio] push error: ' + e.message); }
+    window.__auraPushWebsite = function (html) { currentSavedHtml = html; renderWebsiteInFrame(html); studioBanner.classList.remove('visible'); void studioBanner.offsetWidth; studioBanner.classList.add('visible'); };
+
+    // Webcam state sync from native
+    window.__auraWebcamState = function (on, facing) {
+        webcamOn = !!on;
+        if (on) {
+            webcamBtn.classList.add('webcam-on');
+            flipCamBtn.classList.remove('camera-flip-disabled');
+            flipCamBtn.classList.add('camera-flip-enabled');
+            flipCamBtn.disabled = false;
+            webcamPreview.classList.add('visible');
+            camLabel.textContent = (facing === 'front' ? 'Front' : 'Back') + ' • ON';
+        } else {
+            webcamBtn.classList.remove('webcam-on');
+            flipCamBtn.classList.remove('camera-flip-enabled');
+            flipCamBtn.classList.add('camera-flip-disabled');
+            flipCamBtn.disabled = true;
+            webcamPreview.classList.remove('visible');
+        }
     };
 
-    // ==================== Games Arcade (10 Games) ====================
+    window.__auraSyncMute = function (mic, spk) {
+        micMuteBtn.classList.toggle('muted', !!mic);
+        speakerMuteBtn.classList.toggle('muted', !!spk);
+    };
+
+    // ==================== Games (9 games, no Chess) ====================
 
     const GAMES = [
-        { id: 'chess', name: 'Chess', desc: 'Play vs Aura. Say "e2 to e4"' },
-        { id: 'xo', name: 'Tic-Tac-Toe (O X)', desc: 'Medium or Unbeatable Hard' },
+        { id: 'xo', name: 'Tic-Tac-Toe (O X)', desc: 'Voice or touch play' },
         { id: 'rps', name: 'Rock Paper Scissors', desc: 'Best of 5' },
         { id: 'guess', name: 'Number Guessing 1-50', desc: 'Say "upar jao / neeche aao"' },
         { id: 'paheli', name: 'Desi Paheliyan', desc: 'Urdu Riddles' },
@@ -863,17 +598,19 @@
         { id: 'math', name: 'Fast Math Race', desc: 'Dimaghi Hisaab' },
         { id: 'simon', name: 'Memory Pattern', desc: 'Simon Says 4-Color' },
         { id: 'twenty', name: '20 Questions', desc: 'Main Kya Soch Rahi Hoon?' },
-        { id: 'kbc', name: 'Rapid-Fire KBC', desc: 'Quiz Challenge' }
+        { id: 'kbc', name: 'Rapid-Fire Quiz', desc: 'Quiz Challenge' }
     ];
+
+    let usedQuestions = { math: [], paheli: [], quiz: [] };
+    try { const saved = localStorage.getItem('aura_used_questions'); if (saved) usedQuestions = JSON.parse(saved); } catch (_) {}
+    function saveUsedQuestions() { try { localStorage.setItem('aura_used_questions', JSON.stringify(usedQuestions)); } catch (_) {} }
 
     function renderGamesList() {
         gamesList.innerHTML = '';
         GAMES.forEach(function (g) {
             const card = document.createElement('div');
             card.className = 'card';
-            card.innerHTML = '<div class="card-top">' +
-                '<div class="card-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg></div>' +
-                '<div class="card-info"><div class="card-name">' + g.name + '</div><div class="card-meta">' + g.desc + '</div></div></div>';
+            card.innerHTML = '<div class="card-top"><div class="card-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg></div><div class="card-info"><div class="card-name">' + g.name + '</div><div class="card-meta">' + g.desc + '</div></div></div>';
             card.addEventListener('click', function () { openGame(g.id); });
             gamesList.appendChild(card);
         });
@@ -884,17 +621,10 @@
         if (!g) return;
         gameTitle.textContent = g.name;
         gameBody.innerHTML = '';
+        if (window.AndroidBridge && window.AndroidBridge.game_opened) window.AndroidBridge.game_opened(g.name);
 
-        if (window.AndroidBridge && window.AndroidBridge.game_opened) {
-            window.AndroidBridge.game_opened(g.name);
-        }
-
-        // Per-game UI
-        if (gameId === 'chess') {
-            gameBody.innerHTML = '<div style="font-size:13px;color:#c4b5fd;text-align:center;margin-bottom:8px;">Tap squares or say "e2 to e4"</div><div id="chessBoard" style="display:grid;grid-template-columns:repeat(8,42px);grid-template-rows:repeat(8,42px);border:2px solid #8B5CF6;"></div><div id="chessStatus" style="margin-top:10px;font-size:13px;color:#e8e8ed;"></div>';
-            initChess();
-        } else if (gameId === 'xo') {
-            gameBody.innerHTML = '<div id="xoStatus" style="font-size:14px;color:#e8e8ed;margin-bottom:10px;"></div><div id="xoBoard" style="display:grid;grid-template-columns:repeat(3,80px);grid-template-rows:repeat(3,80px);gap:6px;"></div>';
+        if (gameId === 'xo') {
+            gameBody.innerHTML = '<div id="xoStatus" style="font-size:14px;color:#e8e8ed;margin-bottom:10px;">Aap ki turn (X)</div><div id="xoBoard" style="display:grid;grid-template-columns:repeat(3,80px);grid-template-rows:repeat(3,80px);gap:6px;"></div>';
             initXO();
         } else if (gameId === 'rps') {
             gameBody.innerHTML = '<div id="rpsScore" style="font-size:14px;color:#e8e8ed;margin-bottom:12px;"></div><div style="display:flex;gap:12px;"><button class="pill-btn" data-rps="rock">Rock</button><button class="pill-btn" data-rps="paper">Paper</button><button class="pill-btn" data-rps="scissors">Scissors</button></div><div id="rpsResult" style="margin-top:14px;font-size:15px;color:#c4b5fd;"></div>';
@@ -908,13 +638,16 @@
                 { q: 'Aisi kya cheez hai jo paani mein rehti hai magar geeli nahi hoti?', a: 'Machli ki aankh' },
                 { q: 'Aisi kya cheez hai jo subah chaar pair, dopahar do pair, shaam teen pair chalti hai?', a: 'Insaan' }
             ];
-            const r = riddles[Math.floor(Math.random() * riddles.length)];
-            gameBody.innerHTML = '<div style="font-size:15px;color:#e8e8ed;text-align:center;margin-bottom:14px;">' + r.q + '</div><input type="text" id="paheliInput" class="key-input" placeholder="Jawab likho" /><button class="pill-btn" id="paheliBtn" style="margin-top:10px;">Check</button><div id="paheliResult" style="margin-top:12px;font-size:14px;color:#c4b5fd;"></div>';
+            const available = riddles.filter((r, i) => !usedQuestions.paheli.includes(i));
+            const pick = available.length ? available[Math.floor(Math.random() * available.length)] : riddles[0];
+            const pickIdx = riddles.indexOf(pick);
+            if (!usedQuestions.paheli.includes(pickIdx)) { usedQuestions.paheli.push(pickIdx); saveUsedQuestions(); }
+            gameBody.innerHTML = '<div style="font-size:15px;color:#e8e8ed;text-align:center;margin-bottom:14px;">' + pick.q + '</div><input type="text" id="paheliInput" class="key-input" placeholder="Jawab likho" /><button class="pill-btn" id="paheliBtn" style="margin-top:10px;">Check</button><div id="paheliResult" style="margin-top:12px;font-size:14px;color:#c4b5fd;"></div>';
             document.getElementById('paheliBtn').addEventListener('click', function () {
                 const val = document.getElementById('paheliInput').value.trim().toLowerCase();
                 const res = document.getElementById('paheliResult');
-                if (val === r.a.toLowerCase()) res.textContent = 'Sahi jawab! Wah Ahmad!';
-                else res.textContent = 'Nahi, sahi jawab: ' + r.a;
+                if (val === pick.a.toLowerCase()) res.textContent = 'Sahi jawab! Wah Ahmad!';
+                else res.textContent = 'Nahi, sahi jawab: ' + pick.a;
             });
         } else if (gameId === 'scramble') {
             const words = ['PAKISTAN', 'LAHORE', 'FAISALABAD', 'BIRYANI', 'CRICKET'];
@@ -928,8 +661,10 @@
                 else res.textContent = 'Nahi, sahi lafz tha: ' + w;
             });
         } else if (gameId === 'math') {
-            const a = Math.floor(Math.random() * 20) + 1;
-            const b = Math.floor(Math.random() * 20) + 1;
+            const a = Math.floor(Math.random() * 20) + 1, b = Math.floor(Math.random() * 20) + 1;
+            const key = a + '+' + b;
+            if (usedQuestions.math.includes(key)) { openGame('math'); return; }
+            usedQuestions.math.push(key); saveUsedQuestions();
             gameBody.innerHTML = '<div style="font-size:22px;font-weight:800;color:#c4b5fd;margin-bottom:14px;">' + a + ' + ' + b + ' = ?</div><input type="number" id="mathInput" class="key-input" style="max-width:180px;" /><button class="pill-btn" id="mathBtn" style="margin-top:10px;">Submit</button><div id="mathResult" style="margin-top:12px;font-size:14px;color:#c4b5fd;"></div>';
             document.getElementById('mathBtn').addEventListener('click', function () {
                 const val = parseInt(document.getElementById('mathInput').value.trim(), 10);
@@ -944,108 +679,34 @@
             const grid = document.getElementById('simonGrid');
             colors.forEach((c, i) => {
                 const cell = document.createElement('div');
-                cell.style.background = c;
-                cell.style.borderRadius = '12px';
-                cell.style.cursor = 'pointer';
-                cell.style.opacity = '0.6';
+                cell.style.cssText = 'background:' + c + ';border-radius:12px;cursor:pointer;opacity:0.6;';
                 cell.addEventListener('click', function () {
-                    if (idx < seq.length && seq[idx] === i) {
-                        idx++;
-                        if (idx === seq.length) {
-                            document.getElementById('simonStatus').textContent = 'Wah! Next round...';
-                            setTimeout(() => playSimon(), 800);
-                        }
-                    } else {
-                        document.getElementById('simonStatus').textContent = 'Ghalat! Score: ' + (seq.length - 1);
-                        seq = []; idx = 0;
-                    }
+                    if (idx < seq.length && seq[idx] === i) { idx++; if (idx === seq.length) { document.getElementById('simonStatus').textContent = 'Wah! Next round...'; setTimeout(() => playSimon(), 800); } }
+                    else { document.getElementById('simonStatus').textContent = 'Ghalat! Score: ' + (seq.length - 1); seq = []; idx = 0; }
                 });
                 grid.appendChild(cell);
             });
-            function playSimon() {
-                seq.push(Math.floor(Math.random() * 4));
-                idx = 0;
-                seq.forEach((s, n) => {
-                    setTimeout(() => {
-                        const cells = grid.children;
-                        cells[s].style.opacity = '1';
-                        setTimeout(() => { cells[s].style.opacity = '0.6'; }, 300);
-                    }, n * 600);
-                });
-            }
+            function playSimon() { seq.push(Math.floor(Math.random() * 4)); idx = 0; seq.forEach((s, n) => { setTimeout(() => { const cells = grid.children; cells[s].style.opacity = '1'; setTimeout(() => { cells[s].style.opacity = '0.6'; }, 300); }, n * 600); }); }
             setTimeout(playSimon, 500);
         } else if (gameId === 'twenty') {
-            gameBody.innerHTML = '<div style="font-size:14px;color:#e8e8ed;margin-bottom:10px;">Main ek cheez soch rahi hoon (Jaise: Taj Mahal, Cricket, Chai). Poocho haan/na sawal.</div><input type="text" id="twentyInput" class="key-input" placeholder="Sawal poocho..." /><button class="pill-btn" id="twentyBtn" style="margin-top:10px;">Send</button><div id="twentyResult" style="margin-top:12px;font-size:14px;color:#c4b5fd;"></div>';
-            document.getElementById('twentyBtn').addEventListener('click', function () {
-                document.getElementById('twentyResult').textContent = '(Aura voice mode se khelna behtar rahega)';
-            });
+            gameBody.innerHTML = '<div style="font-size:14px;color:#e8e8ed;margin-bottom:10px;">Main ek cheez soch rahi hoon (Taj Mahal, Cricket, Chai). Poocho haan/na sawal.</div><input type="text" id="twentyInput" class="key-input" placeholder="Sawal poocho..." /><button class="pill-btn" id="twentyBtn" style="margin-top:10px;">Send</button><div id="twentyResult" style="margin-top:12px;font-size:14px;color:#c4b5fd;"></div>';
+            document.getElementById('twentyBtn').addEventListener('click', function () { document.getElementById('twentyResult').textContent = '(Aura voice mode se khelna behtar rahega)'; });
         } else if (gameId === 'kbc') {
             const qs = [
-                { q: 'Pakistan ka sab se bara shehar kaunsa hai?', opts: ['Lahore', 'Karachi', 'Faisalabad'], ans: 'Karachi' },
+                { q: 'Pakistan ka sab se bara sheher kaunsa hai?', opts: ['Lahore', 'Karachi', 'Faisalabad'], ans: 'Karachi' },
                 { q: 'Quaid-e-Azam ka pura naam?', opts: ['Muhammad Ali Jinnah', 'Muhammad Ali Jauhar', 'Liaquat Ali Khan'], ans: 'Muhammad Ali Jinnah' }
             ];
-            const q = qs[Math.floor(Math.random() * qs.length)];
-            gameBody.innerHTML = '<div style="font-size:15px;color:#e8e8ed;margin-bottom:10px;">' + q.q + '</div>' + q.opts.map(o => '<button class="pill-btn" style="margin:4px;" data-opt="' + o + '">' + o + '</button>').join('') + '<div id="kbcResult" style="margin-top:12px;font-size:14px;color:#c4b5fd;"></div>';
-            gameBody.querySelectorAll('[data-opt]').forEach(btn => {
-                btn.addEventListener('click', function () {
-                    const chosen = btn.getAttribute('data-opt');
-                    document.getElementById('kbcResult').textContent = (chosen === q.ans ? 'Sahi! ' : 'Ghalat! Sahi: ') + q.ans;
-                });
-            });
+            const available = qs.filter((x, i) => !usedQuestions.quiz.includes(i));
+            const pick = available.length ? available[Math.floor(Math.random() * available.length)] : qs[0];
+            const pickIdx = qs.indexOf(pick);
+            if (!usedQuestions.quiz.includes(pickIdx)) { usedQuestions.quiz.push(pickIdx); saveUsedQuestions(); }
+            gameBody.innerHTML = '<div style="font-size:15px;color:#e8e8ed;margin-bottom:10px;">' + pick.q + '</div>' + pick.opts.map(o => '<button class="pill-btn" style="margin:4px;" data-opt="' + o + '">' + o + '</button>').join('') + '<div id="kbcResult" style="margin-top:12px;font-size:14px;color:#c4b5fd;"></div>';
+            gameBody.querySelectorAll('[data-opt]').forEach(btn => btn.addEventListener('click', function () {
+                const chosen = btn.getAttribute('data-opt');
+                document.getElementById('kbcResult').textContent = (chosen === pick.ans ? 'Sahi! ' : 'Ghalat! Sahi: ') + pick.ans;
+            }));
         }
         gameScreen.classList.add('visible');
-    }
-
-    function initChess() {
-        const board = document.getElementById('chessBoard');
-        const status = document.getElementById('chessStatus');
-        const pieces = {
-            r: '♜', n: '♞', b: '♝', q: '♛', k: '♚', p: '♟',
-            R: '♖', N: '♘', B: '♗', Q: '♕', K: '♔', P: '♙'
-        };
-        let layout = [
-            ['r','n','b','q','k','b','n','r'],
-            ['p','p','p','p','p','p','p','p'],
-            ['','','','','','','',''],
-            ['','','','','','','',''],
-            ['','','','','','','',''],
-            ['','','','','','','',''],
-            ['P','P','P','P','P','P','P','P'],
-            ['R','N','B','Q','K','B','N','R']
-        ];
-        let selected = null;
-        function render() {
-            board.innerHTML = '';
-            for (let r = 0; r < 8; r++) {
-                for (let c = 0; c < 8; c++) {
-                    const cell = document.createElement('div');
-                    const dark = (r + c) % 2 === 1;
-                    cell.style.background = dark ? '#5b4636' : '#f0d9b5';
-                    cell.style.display = 'flex';
-                    cell.style.alignItems = 'center';
-                    cell.style.justifyContent = 'center';
-                    cell.style.fontSize = '28px';
-                    cell.style.cursor = 'pointer';
-                    cell.style.color = '#000';
-                    const p = layout[r][c];
-                    if (p) cell.textContent = pieces[p];
-                    if (selected && selected.r === r && selected.c === c) cell.style.outline = '3px solid #8B5CF6';
-                    cell.addEventListener('click', function () {
-                        if (!selected) {
-                            if (p) selected = { r, c };
-                        } else {
-                            layout[r][c] = layout[selected.r][selected.c];
-                            layout[selected.r][selected.c] = '';
-                            selected = null;
-                            status.textContent = 'Aap ki move ho gayi. Aura soch rahi hai...';
-                        }
-                        render();
-                    });
-                    board.appendChild(cell);
-                }
-            }
-        }
-        render();
     }
 
     function initXO() {
@@ -1053,31 +714,22 @@
         const board = document.getElementById('xoBoard');
         let cells = Array(9).fill('');
         let playerTurn = true;
-        function render() {
+        window.__auraApplyAiMove = function (pos) {
+            const i = pos - 1;
+            if (i >= 0 && i < 9 && !cells[i] && !playerTurn) {
+                cells[i] = 'O';
+                playerTurn = true;
+                checkWin();
+                renderXO();
+            }
+        };
+        function renderXO() {
             board.innerHTML = '';
             cells.forEach((v, i) => {
                 const c = document.createElement('div');
-                c.style.background = 'rgba(139,92,246,0.15)';
-                c.style.border = '1px solid rgba(139,92,246,0.4)';
-                c.style.borderRadius = '10px';
-                c.style.display = 'flex';
-                c.style.alignItems = 'center';
-                c.style.justifyContent = 'center';
-                c.style.fontSize = '40px';
-                c.style.fontWeight = '800';
-                c.style.color = v === 'X' ? '#c084fc' : '#22c55e';
-                c.style.cursor = 'pointer';
+                c.style.cssText = 'background:rgba(139,92,246,0.15);border:1px solid rgba(139,92,246,0.4);border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800;color:' + (v === 'X' ? '#c084fc' : '#22c55e') + ';cursor:pointer;';
                 c.textContent = v;
-                c.addEventListener('click', function () {
-                    if (cells[i] || !playerTurn) return;
-                    cells[i] = 'X';
-                    playerTurn = false;
-                    checkWin();
-                    render();
-                    if (playerTurn === false) {
-                        setTimeout(aiMove, 500);
-                    }
-                });
+                c.addEventListener('click', function () { if (cells[i] || !playerTurn) return; cells[i] = 'X'; playerTurn = false; checkWin(); renderXO(); if (!playerTurn) setTimeout(aiMove, 500); });
                 board.appendChild(c);
             });
         }
@@ -1085,56 +737,42 @@
             const empty = cells.map((v, i) => v === '' ? i : -1).filter(i => i >= 0);
             if (empty.length === 0) return;
             const move = empty[Math.floor(Math.random() * empty.length)];
-            cells[move] = 'O';
-            playerTurn = true;
-            checkWin();
-            render();
+            cells[move] = 'O'; playerTurn = true; checkWin(); renderXO();
         }
         function checkWin() {
             const wins = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
             for (const w of wins) {
                 if (cells[w[0]] && cells[w[0]] === cells[w[1]] && cells[w[0]] === cells[w[2]]) {
-                    status.textContent = cells[w[0]] === 'X' ? 'Ahmad jeet gaya! Aura hard mode on kar rahi hai...' : 'Aura jeeti! Phir try karein.';
-                    cells = Array(9).fill('');
-                    playerTurn = true;
-                    return;
+                    status.textContent = cells[w[0]] === 'X' ? 'Ahmad jeet gaya!' : 'Aura jeeti! Phir try karein.';
+                    cells = Array(9).fill(''); playerTurn = true; return;
                 }
             }
-            if (cells.every(c => c)) {
-                status.textContent = 'Draw!';
-                cells = Array(9).fill('');
-                playerTurn = true;
-            }
+            if (cells.every(c => c)) { status.textContent = 'Draw!'; cells = Array(9).fill(''); playerTurn = true; }
         }
-        render();
+        renderXO();
     }
 
     function initRPS() {
         let pScore = 0, aScore = 0;
-        const scoreEl = document.getElementById('rpsScore');
-        const resultEl = document.getElementById('rpsResult');
+        const scoreEl = document.getElementById('rpsScore'), resultEl = document.getElementById('rpsResult');
         function upd() { scoreEl.textContent = 'Ahmad: ' + pScore + '  |  Aura: ' + aScore + ' (Best of 5)'; }
         upd();
-        document.querySelectorAll('[data-rps]').forEach(btn => {
-            btn.addEventListener('click', function () {
-                const p = btn.getAttribute('data-rps');
-                const choices = ['rock', 'paper', 'scissors'];
-                const a = choices[Math.floor(Math.random() * 3)];
-                let res = '';
-                if (p === a) res = 'Draw!';
-                else if ((p === 'rock' && a === 'scissors') || (p === 'paper' && a === 'rock') || (p === 'scissors' && a === 'paper')) { pScore++; res = 'Ahmad jeeta!'; }
-                else { aScore++; res = 'Aura jeeti!'; }
-                resultEl.textContent = 'Ahmad: ' + p + ' | Aura: ' + a + ' → ' + res;
-                upd();
-            });
-        });
+        document.querySelectorAll('[data-rps]').forEach(btn => btn.addEventListener('click', function () {
+            const p = btn.getAttribute('data-rps');
+            const choices = ['rock', 'paper', 'scissors'];
+            const a = choices[Math.floor(Math.random() * 3)];
+            let res = '';
+            if (p === a) res = 'Draw!';
+            else if ((p === 'rock' && a === 'scissors') || (p === 'paper' && a === 'rock') || (p === 'scissors' && a === 'paper')) { pScore++; res = 'Ahmad jeeta!'; }
+            else { aScore++; res = 'Aura jeeti!'; }
+            resultEl.textContent = 'Ahmad: ' + p + ' | Aura: ' + a + ' → ' + res;
+            upd();
+        }));
     }
 
     function initGuess() {
         const target = Math.floor(Math.random() * 50) + 1;
-        const input = document.getElementById('guessInput');
-        const btn = document.getElementById('guessBtn');
-        const res = document.getElementById('guessResult');
+        const input = document.getElementById('guessInput'), btn = document.getElementById('guessBtn'), res = document.getElementById('guessResult');
         let tries = 0;
         btn.addEventListener('click', function () {
             const val = parseInt(input.value, 10);
@@ -1146,90 +784,185 @@
         });
     }
 
-    gameCloseBtn.addEventListener('click', function () {
-        gameScreen.classList.remove('visible');
-    });
+    gameCloseBtn.addEventListener('click', function () { gameScreen.classList.remove('visible'); });
 
-    // ==================== Notes ====================
+    // ==================== Notes & Reminders ====================
 
     function renderNotesList() {
         let notes = [];
-        try {
-            if (window.AndroidBridge && window.AndroidBridge.list_notes) {
-                notes = JSON.parse(window.AndroidBridge.list_notes() || '[]');
-            }
-        } catch (e) { notes = []; }
-
+        try { if (window.AndroidBridge && window.AndroidBridge.list_notes) notes = JSON.parse(window.AndroidBridge.list_notes() || '[]'); } catch (e) { notes = []; }
         notesList.innerHTML = '';
-        if (notes.length === 0) {
-            const empty = document.createElement('div');
-            empty.className = 'skills-empty';
-            empty.textContent = 'No notes yet. Say "Note likho" to Aura!';
-            empty.style.cssText = 'text-align:center;color:rgba(232,232,237,0.5);font-size:13px;padding:40px 20px;';
-            notesList.appendChild(empty);
-            return;
-        }
-        notes.forEach(function (n) {
-            const card = document.createElement('div');
-            card.className = 'card';
-            card.innerHTML = '<div class="card-top"><div class="card-info"><div class="card-name">' + (n.text || '') + '</div><div class="card-meta">' + (n.time || '') + '</div></div></div>';
-            notesList.appendChild(card);
+        if (notes.length === 0) { notesList.innerHTML = '<div style="text-align:center;color:rgba(232,232,237,0.5);font-size:13px;padding:40px 20px;">No notes yet.</div>'; return; }
+        notes.forEach(function (n, idx) {
+            const card = document.createElement('div'); card.className = 'card';
+            const top = document.createElement('div'); top.className = 'card-top';
+            const info = document.createElement('div'); info.className = 'card-info';
+            info.innerHTML = '<div class="card-name">' + (n.text || '') + '</div><div class="card-meta">' + (n.time || '') + '</div>';
+            const editBtn = document.createElement('button'); editBtn.className = 'card-action'; editBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+            editBtn.onclick = function () { const nn = prompt('Edit note:', n.text || ''); if (nn !== null) { window.AndroidBridge.rename_note(idx, nn); renderNotesList(); } };
+            const delBtn = document.createElement('button'); delBtn.className = 'card-action delete'; delBtn.innerHTML = '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
+            delBtn.onclick = function () { window.AndroidBridge.delete_note(idx); renderNotesList(); };
+            top.appendChild(info); top.appendChild(editBtn); top.appendChild(delBtn);
+            card.appendChild(top); notesList.appendChild(card);
         });
     }
-
-    // ==================== Reminders ====================
 
     function renderRemindersList() {
         let rems = [];
-        try {
-            if (window.AndroidBridge && window.AndroidBridge.list_reminders) {
-                rems = JSON.parse(window.AndroidBridge.list_reminders() || '[]');
-            }
-        } catch (e) { rems = []; }
-
+        try { if (window.AndroidBridge && window.AndroidBridge.list_reminders) rems = JSON.parse(window.AndroidBridge.list_reminders() || '[]'); } catch (e) { rems = []; }
         remindersList.innerHTML = '';
-        if (rems.length === 0) {
-            const empty = document.createElement('div');
-            empty.style.cssText = 'text-align:center;color:rgba(232,232,237,0.5);font-size:13px;padding:40px 20px;';
-            empty.textContent = 'No reminders yet. Say "Reminder lagao"';
-            remindersList.appendChild(empty);
-            return;
-        }
-        rems.forEach(function (r) {
-            const card = document.createElement('div');
-            card.className = 'card';
-            card.innerHTML = '<div class="card-top"><div class="card-info"><div class="card-name">' + (r.title || '') + '</div><div class="card-meta">' + (r.time_text || '') + '</div></div></div>';
-            remindersList.appendChild(card);
+        if (rems.length === 0) { remindersList.innerHTML = '<div style="text-align:center;color:rgba(232,232,237,0.5);font-size:13px;padding:40px 20px;">No reminders yet.</div>'; return; }
+        rems.forEach(function (r, idx) {
+            const card = document.createElement('div'); card.className = 'card';
+            const top = document.createElement('div'); top.className = 'card-top';
+            const info = document.createElement('div'); info.className = 'card-info';
+            info.innerHTML = '<div class="card-name">' + (r.title || '') + '</div><div class="card-meta">' + (r.time_text || '') + '</div>';
+            const editBtn = document.createElement('button'); editBtn.className = 'card-action'; editBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+            editBtn.onclick = function () { const nn = prompt('Edit reminder:', r.title || ''); if (nn !== null) { window.AndroidBridge.rename_reminder(idx, nn); renderRemindersList(); } };
+            const delBtn = document.createElement('button'); delBtn.className = 'card-action delete'; delBtn.innerHTML = '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
+            delBtn.onclick = function () { window.AndroidBridge.delete_reminder(idx); renderRemindersList(); };
+            top.appendChild(info); top.appendChild(editBtn); top.appendChild(delBtn);
+            card.appendChild(top); remindersList.appendChild(card);
         });
     }
 
-    // ==================== Fake Call ====================
+    // ==================== History ====================
 
-    fakeCallCard.addEventListener('click', function () {
-        if (window.AndroidBridge && window.AndroidBridge.trigger_fake_call_now) {
-            window.AndroidBridge.trigger_fake_call_now();
+    function renderHistoryList() {
+        let hist = [];
+        try { if (window.AndroidBridge && window.AndroidBridge.list_history) hist = JSON.parse(window.AndroidBridge.list_history() || '[]'); } catch (e) { hist = []; }
+        historyList.innerHTML = '';
+        if (hist.length === 0) { historyList.innerHTML = '<div style="text-align:center;color:rgba(232,232,237,0.5);font-size:13px;padding:40px 20px;">No saved history yet.</div>'; return; }
+        hist.forEach(function (h, idx) {
+            const card = document.createElement('div'); card.className = 'card';
+            card.style.cursor = 'pointer';
+            const top = document.createElement('div'); top.className = 'card-top';
+            const info = document.createElement('div'); info.className = 'card-info';
+            info.innerHTML = '<div class="card-name">' + (h.name || 'Chat') + '</div><div class="card-meta">' + (h.time || '') + '</div>';
+            const editBtn = document.createElement('button'); editBtn.className = 'card-action'; editBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+            editBtn.onclick = function (e) { e.stopPropagation(); const nn = prompt('Rename history:', h.name || ''); if (nn !== null) { window.AndroidBridge.rename_history(idx, nn); renderHistoryList(); } };
+            const delBtn = document.createElement('button'); delBtn.className = 'card-action delete'; delBtn.innerHTML = '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
+            delBtn.onclick = function (e) { e.stopPropagation(); window.AndroidBridge.delete_history(idx); renderHistoryList(); };
+            top.appendChild(info); top.appendChild(editBtn); top.appendChild(delBtn);
+            card.appendChild(top);
+            card.onclick = function () {
+                if (window.AndroidBridge && window.AndroidBridge.resume_history) {
+                    window.AndroidBridge.resume_history(idx);
+                    showView('voice');
+                    setDot('connecting');
+                    setStatus('Resuming conversation...', true);
+                }
+            };
+            historyList.appendChild(card);
+        });
+    }
+
+    // ==================== Fake/Urgent Call ====================
+
+    fakeCallCard.addEventListener('click', function () { if (window.AndroidBridge && window.AndroidBridge.trigger_fake_call_now) window.AndroidBridge.trigger_fake_call_now(); });
+
+    saveUrgentTimerBtn.addEventListener('click', function () {
+        const secs = parseInt(urgentTimerInput.value.trim(), 10);
+        if (!secs || secs <= 0) return;
+        if (window.AndroidBridge && window.AndroidBridge.schedule_urgent_call) {
+            window.AndroidBridge.schedule_urgent_call(secs);
         }
+        saveUrgentTimerBtn.textContent = 'Saved!';
+        saveUrgentTimerBtn.classList.add('saved');
+        setTimeout(function () { saveUrgentTimerBtn.textContent = 'Save'; saveUrgentTimerBtn.classList.remove('saved'); }, 1200);
     });
 
     window.__auraShowFakeCall = function (callerName) {
-        fcCaller.textContent = callerName || 'Urgent Client';
-        fcAvatar.textContent = (callerName || 'U').charAt(0).toUpperCase();
-        fakecallScreen.classList.add('visible');
+        topBar.classList.add('hidden');
+        ucCaller.textContent = callerName || 'Urgent Client';
+        ucAvatar.textContent = (callerName || 'U').charAt(0).toUpperCase();
+        urgentCallScreen.classList.add('visible');
     };
 
-    fcAccept.addEventListener('click', function () {
-        fakecallScreen.classList.remove('visible');
-        if (window.AndroidBridge && window.AndroidBridge.on_fake_call_accepted) {
-            window.AndroidBridge.on_fake_call_accepted();
-        }
+    ucAccept.addEventListener('click', function () {
+        urgentCallScreen.classList.remove('visible');
+        topBar.classList.remove('hidden');
+        if (window.AndroidBridge && window.AndroidBridge.on_fake_call_accepted) window.AndroidBridge.on_fake_call_accepted();
+    });
+    ucDecline.addEventListener('click', function () {
+        urgentCallScreen.classList.remove('visible');
+        topBar.classList.remove('hidden');
+        if (window.AndroidBridge && window.AndroidBridge.on_fake_call_declined) window.AndroidBridge.on_fake_call_declined();
     });
 
-    fcDecline.addEventListener('click', function () {
-        fakecallScreen.classList.remove('visible');
-        if (window.AndroidBridge && window.AndroidBridge.on_fake_call_declined) {
-            window.AndroidBridge.on_fake_call_declined();
-        }
+    // ==================== Image Creation (Pollinations) ====================
+
+    imageGearBtn.addEventListener('click', function () { ratioModal.classList.add('visible'); });
+    ratioModal.addEventListener('click', function (e) { if (e.target === ratioModal) ratioModal.classList.remove('visible'); });
+    document.querySelectorAll('.ratio-option').forEach(opt => {
+        opt.addEventListener('click', function () {
+            selectedAspect = opt.getAttribute('data-ratio');
+            document.querySelectorAll('.ratio-option').forEach(o => o.classList.remove('selected'));
+            opt.classList.add('selected');
+            ratioModal.classList.remove('visible');
+        });
     });
+
+    async function generateImage() {
+        const prompt = imagePromptInput.value.trim();
+        if (!prompt) return;
+        const pollKey = pollinationsKeyInput.value.trim();
+        if (!pollKey) {
+            alert('Please enter Pollinations API key!');
+            return;
+        }
+        const dims = { '1:1': [1024, 1024], '16:9': [1280, 720], '9:16': [720, 1280], '4:5': [896, 1120] }[selectedAspect] || [1024, 1024];
+        const url = 'https://gen.pollinations.ai/image/' + encodeURIComponent(prompt) + '?width=' + dims[0] + '&height=' + dims[1] + '&model=flux&nologo=true';
+        imageEmptyMsg.textContent = 'Generating...';
+        try {
+            const resp = await fetch(url, { headers: { 'Authorization': 'Bearer ' + pollKey } });
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            const blob = await resp.blob();
+            const objUrl = URL.createObjectURL(blob);
+            lastGeneratedImageUrl = objUrl;
+            imageStage.innerHTML = '<img src="' + objUrl + '" />';
+            imageDownloadRow.style.display = 'block';
+        } catch (e) {
+            imageEmptyMsg.textContent = 'Failed: ' + e.message;
+        }
+    }
+
+    imageSendBtn.addEventListener('click', generateImage);
+    imagePromptInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') generateImage(); });
+
+    imageDownloadBtn.addEventListener('click', function () {
+        if (!lastGeneratedImageUrl) return;
+        const a = document.createElement('a');
+        a.href = lastGeneratedImageUrl;
+        a.download = 'aura_image_' + Date.now() + '.jpg';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    });
+
+    window.__auraImageGenCmd = function (prompt, aspect) {
+        selectedAspect = aspect || '1:1';
+        imagePromptInput.value = prompt;
+        showView('image');
+        generateImage();
+    };
+
+    // ==================== Video Studio ====================
+
+    pickVideoBtn.addEventListener('click', function () { videoFileInput.click(); });
+    videoFileInput.addEventListener('change', function () {
+        const file = videoFileInput.files && videoFileInput.files[0];
+        if (!file) return;
+        const url = URL.createObjectURL(file);
+        videoPreview.src = url;
+        videoPreview.style.display = 'block';
+        videoEmptyMsg.style.display = 'none';
+        saveVideoBtn.style.display = 'inline-block';
+    });
+
+    // Listen for video edit commands from Kotlin
+    window.__auraVideoEditCmd = function (action, value) {
+        window.__auraAppendLog('[VideoStudio] Cmd: ' + action + ' ' + value);
+        // Media3 Transformer runs natively; JS just acknowledges
+    };
 
     // ==================== Modal & Keys ====================
 
@@ -1239,54 +972,37 @@
 
     document.querySelectorAll('.eye-btn').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            const targetId = btn.getAttribute('data-target');
-            const input = document.getElementById(targetId);
-            if (!input) return;
-            if (input.type === 'password') { input.type = 'text'; btn.classList.add('active'); }
-            else { input.type = 'password'; btn.classList.remove('active'); }
+            const t = btn.getAttribute('data-target');
+            const i = document.getElementById(t);
+            if (!i) return;
+            if (i.type === 'password') { i.type = 'text'; btn.classList.add('active'); }
+            else { i.type = 'password'; btn.classList.remove('active'); }
         });
     });
 
     document.querySelectorAll('.save-key-btn').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            const keyType = btn.getAttribute('data-key');
-            let value = '';
-            if (keyType === 'voice') value = voiceKeyInput.value.trim();
-            else if (keyType === 'brain') value = brainKeyInput.value.trim();
-            else if (keyType === 'backup') value = backupKeyInput.value.trim();
-            try {
-                if (window.AndroidBridge && window.AndroidBridge.save_key) {
-                    window.AndroidBridge.save_key(keyType, value);
-                }
-            } catch (e) { console.error(e); }
-            btn.textContent = 'Saved!';
-            btn.classList.add('saved');
+            const kt = btn.getAttribute('data-key');
+            let v = '';
+            if (kt === 'voice') v = voiceKeyInput.value.trim();
+            else if (kt === 'brain') v = brainKeyInput.value.trim();
+            else if (kt === 'backup') v = backupKeyInput.value.trim();
+            else if (kt === 'pollinations') v = pollinationsKeyInput.value.trim();
+            try { if (window.AndroidBridge && window.AndroidBridge.save_key) window.AndroidBridge.save_key(kt, v); } catch (e) {}
+            btn.textContent = 'Saved!'; btn.classList.add('saved');
             setTimeout(function () { btn.textContent = 'Save'; btn.classList.remove('saved'); }, 1200);
         });
     });
 
     saveCallerNameBtn.addEventListener('click', function () {
         const name = callerNameInput.value.trim() || 'Urgent Client';
-        try {
-            if (window.AndroidBridge && window.AndroidBridge.save_caller_name) {
-                window.AndroidBridge.save_caller_name(name);
-            }
-        } catch (e) { console.error(e); }
-        saveCallerNameBtn.textContent = 'Saved!';
-        saveCallerNameBtn.classList.add('saved');
+        try { if (window.AndroidBridge && window.AndroidBridge.save_caller_name) window.AndroidBridge.save_caller_name(name); } catch (e) {}
+        saveCallerNameBtn.textContent = 'Saved!'; saveCallerNameBtn.classList.add('saved');
         setTimeout(function () { saveCallerNameBtn.textContent = 'Save'; saveCallerNameBtn.classList.remove('saved'); }, 1200);
     });
 
-    testTapBtn.addEventListener('click', function () {
-        try {
-            if (window.AndroidBridge && window.AndroidBridge.testTap) {
-                window.AndroidBridge.testTap();
-            }
-        } catch (e) { console.error(e); }
-    });
+    testTapBtn.addEventListener('click', function () { try { if (window.AndroidBridge && window.AndroidBridge.testTap) window.AndroidBridge.testTap(); } catch (e) {} });
     logsBtn.addEventListener('click', function () { debugLog.classList.toggle('visible'); });
-
-    // ==================== Load Keys ====================
 
     function loadKeys() {
         try {
@@ -1295,12 +1011,13 @@
                 if (keys.voice) voiceKeyInput.value = keys.voice;
                 if (keys.brain) brainKeyInput.value = keys.brain;
                 if (keys.backup) backupKeyInput.value = keys.backup;
+                if (keys.pollinations) pollinationsKeyInput.value = keys.pollinations;
             }
             if (window.AndroidBridge && window.AndroidBridge.get_caller_name) {
                 const n = window.AndroidBridge.get_caller_name();
                 if (n) callerNameInput.value = n;
             }
-        } catch (e) { console.error(e); }
+        } catch (e) {}
     }
 
     // ==================== Start / Stop ====================
@@ -1308,50 +1025,70 @@
     function startAssistant() {
         const voiceKey = voiceKeyInput.value.trim();
         if (!voiceKey) { setStatus('Pehle Aura Voice API key save karein', false); modalOverlay.classList.add('visible'); return; }
-        setDot('connecting');
-        setStatus('Connecting...', true);
-        setButtonState(true);
-        setOrbState('listening');
-        try {
-            if (window.AndroidBridge && window.AndroidBridge.start_assistant) {
-                window.AndroidBridge.start_assistant(voiceKey);
-            }
-        } catch (e) { console.error(e); }
-        setTimeout(function () {
-            if (isRunning) { setDot('connected'); setStatus('Sun rahi hoon...', true); }
-        }, 2500);
+        setDot('connecting'); setStatus('Connecting...', true); setButtonState(true); setOrbState('listening');
+        try { if (window.AndroidBridge && window.AndroidBridge.start_assistant) window.AndroidBridge.start_assistant(voiceKey); } catch (e) {}
+        setTimeout(function () { if (isRunning) { setDot('connected'); setStatus('Sun rahi hoon...', true); } }, 2500);
     }
 
-    function stopAssistant() {
-        try {
-            if (window.AndroidBridge && window.AndroidBridge.stop_assistant) {
-                window.AndroidBridge.stop_assistant();
-            }
-        } catch (e) { console.error(e); }
-        setButtonState(false);
-        setOrbState('idle');
-        setDot('');
-        setStatus('Tap Start to begin', false);
+    function stopAssistantFromInApp() {
+        historyPopup.classList.add('visible');
     }
 
-    toggleBtn.addEventListener('click', function () { if (isRunning) stopAssistant(); else startAssistant(); });
-    endCallBtn.addEventListener('click', stopAssistant);
+    window.__auraStopFromNotification = function () {
+        setButtonState(false); setOrbState('idle'); setDot(''); setStatus('Tap Start to begin', false);
+    };
+
+    historyYesBtn.addEventListener('click', function () {
+        const nameInput = historyNameInput;
+        if (nameInput.style.display === 'none') {
+            nameInput.style.display = 'block';
+            historyPopupTitle.textContent = 'Enter Chat Name';
+            historyYesBtn.textContent = 'Save';
+            return;
+        }
+        const chatName = nameInput.value.trim() || 'Chat';
+        const transcript = window.__auraTranscript || '';
+        try { if (window.AndroidBridge && window.AndroidBridge.save_history) window.AndroidBridge.save_history(chatName, transcript); } catch (e) {}
+        historyPopup.classList.remove('visible');
+        historyNameInput.style.display = 'none';
+        historyYesBtn.textContent = 'Yes';
+        historyPopupTitle.textContent = 'Save History?';
+        try { if (window.AndroidBridge && window.AndroidBridge.stop_assistant) window.AndroidBridge.stop_assistant(); } catch (e) {}
+        setButtonState(false); setOrbState('idle'); setDot(''); setStatus('Tap Start to begin', false);
+    });
+
+    historyNoBtn.addEventListener('click', function () {
+        historyPopup.classList.remove('visible');
+        historyNameInput.style.display = 'none';
+        historyYesBtn.textContent = 'Yes';
+        historyPopupTitle.textContent = 'Save History?';
+        try { if (window.AndroidBridge && window.AndroidBridge.stop_assistant) window.AndroidBridge.stop_assistant(); } catch (e) {}
+        setButtonState(false); setOrbState('idle'); setDot(''); setStatus('Tap Start to begin', false);
+    });
+
+    toggleBtn.addEventListener('click', function () { if (isRunning) stopAssistantFromInApp(); else startAssistant(); });
+    endCallBtn.addEventListener('click', stopAssistantFromInApp);
 
     micMuteBtn.addEventListener('click', function () {
         const muted = micMuteBtn.classList.toggle('muted');
-        if (window.AndroidBridge && window.AndroidBridge.set_mic_mute) {
-            window.AndroidBridge.set_mic_mute(muted);
-        }
+        try { if (window.AndroidBridge && window.AndroidBridge.set_mic_mute) window.AndroidBridge.set_mic_mute(muted); } catch (e) {}
     });
 
     speakerMuteBtn.addEventListener('click', function () {
         const muted = speakerMuteBtn.classList.toggle('muted');
-        if (window.AndroidBridge && window.AndroidBridge.set_speaker_mute) {
-            window.AndroidBridge.set_speaker_mute(muted);
-        }
+        try { if (window.AndroidBridge && window.AndroidBridge.set_speaker_mute) window.AndroidBridge.set_speaker_mute(muted); } catch (e) {}
     });
 
-    // ==================== Drawer Events ====================
+    webcamBtn.addEventListener('click', function () {
+        try { if (window.AndroidBridge && window.AndroidBridge.toggle_webcam) window.AndroidBridge.toggle_webcam(); } catch (e) {}
+    });
+
+    flipCamBtn.addEventListener('click', function () {
+        if (!webcamOn) return;
+        try { if (window.AndroidBridge && window.AndroidBridge.flip_camera) window.AndroidBridge.flip_camera(); } catch (e) {}
+    });
+
+    // ==================== Drawer ====================
 
     hamburgerBtn.addEventListener('click', openDrawer);
     studioMenuBtn.addEventListener('click', openDrawer);
@@ -1359,54 +1096,36 @@
 
     drawerVoice.addEventListener('click', function () { showView('voice'); });
     drawerStudio.addEventListener('click', function () { showView('studio'); });
+    drawerVideo.addEventListener('click', function () { showView('video'); });
     drawerGames.addEventListener('click', function () { showView('games'); });
+    drawerImage.addEventListener('click', function () { showView('image'); });
     drawerNotes.addEventListener('click', function () { showView('notes'); });
     drawerReminders.addEventListener('click', function () { showView('reminders'); });
     drawerFakecall.addEventListener('click', function () { showView('fakecall'); });
+    drawerHistory.addEventListener('click', function () { showView('history'); });
     drawerSettings.addEventListener('click', function () { showView('settings'); });
 
     // Studio toolbar
-    previewToggleBtn.addEventListener('click', function () {
-        const mobile = studioFrame.classList.toggle('mobile-preview');
-        previewToggleBtn.textContent = mobile ? 'Desktop' : 'Mobile';
-    });
+    previewToggleBtn.addEventListener('click', function () { const mobile = studioFrame.classList.toggle('mobile-preview'); previewToggleBtn.textContent = mobile ? 'Desktop' : 'Mobile'; });
     codeToggleBtn.addEventListener('click', function () { studioCodeView.classList.toggle('visible'); });
     downloadHtmlBtn.addEventListener('click', function () {
-        try {
-            if (window.AndroidBridge && window.AndroidBridge.downloadHtmlFile) {
-                const html = currentSavedHtml || studioCodeView.textContent || '';
-                if (!html) return;
-                window.AndroidBridge.downloadHtmlFile(html);
-                setStatus('Website downloaded to Downloads!', true);
-                setTimeout(function () { setStatus('Ready', false); }, 2000);
-            }
-        } catch (e) { console.error(e); }
+        try { if (window.AndroidBridge && window.AndroidBridge.downloadHtmlFile) { const html = currentSavedHtml || studioCodeView.textContent || ''; if (html) window.AndroidBridge.downloadHtmlFile(html); } } catch (e) {}
     });
     resetHtmlBtn.addEventListener('click', function () {
-        try {
-            currentSavedHtml = '';
-            if (window.AndroidBridge && window.AndroidBridge.reset_website_html) {
-                window.AndroidBridge.reset_website_html();
-            }
-            renderWebsiteInFrame(PLACEHOLDER_HTML);
-            studioBanner.classList.remove('visible');
-        } catch (e) { console.error(e); }
+        try { currentSavedHtml = ''; if (window.AndroidBridge && window.AndroidBridge.reset_website_html) window.AndroidBridge.reset_website_html(); renderWebsiteInFrame(PLACEHOLDER_HTML); studioBanner.classList.remove('visible'); } catch (e) {}
     });
 
     function loadSavedWebsite() {
-        try {
-            if (window.AndroidBridge && window.AndroidBridge.load_website_html) {
-                const html = window.AndroidBridge.load_website_html();
-                if (html && html.length > 20) { currentSavedHtml = html; renderWebsiteInFrame(html); }
-                else { currentSavedHtml = ''; renderWebsiteInFrame(PLACEHOLDER_HTML); }
-            } else { renderWebsiteInFrame(PLACEHOLDER_HTML); }
-        } catch (e) { renderWebsiteInFrame(PLACEHOLDER_HTML); }
+        try { if (window.AndroidBridge && window.AndroidBridge.load_website_html) { const html = window.AndroidBridge.load_website_html(); if (html && html.length > 20) { currentSavedHtml = html; renderWebsiteInFrame(html); } else renderWebsiteInFrame(PLACEHOLDER_HTML); } else renderWebsiteInFrame(PLACEHOLDER_HTML); } catch (e) { renderWebsiteInFrame(PLACEHOLDER_HTML); }
     }
 
     loadKeys();
     loadSavedWebsite();
     setOrbState('idle');
     setStatus('Tap Start to begin', false);
+
+    // Broadcast listeners for Kotlin → JS commands
+    window.__auraTranscript = '';
 })();
 </script>
 </body>
