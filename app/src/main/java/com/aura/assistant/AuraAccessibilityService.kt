@@ -60,6 +60,21 @@ class AuraAccessibilityService : AccessibilityService() {
         fun readScreenText(): String = instance?.extractScreenText() ?: ""
         fun captureScreenJpegBase64(): String? = instance?.takeScreenshotBase64()
         fun swipeNextReel(): Boolean = instance?.performSwipeNextReel() ?: false
+
+        // NEW: refresh bubble visibility
+        fun refreshFloatingBubble() {
+            instance?.let { svc ->
+                val enabled = svc.getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+                    .getBoolean("floating_bubble_enabled", false)
+                if (!enabled) {
+                    svc.hideBubble()
+                    return
+                }
+                val pkg = svc.getActivePackageName()
+                val insideAura = (pkg == "com.aura.assistant")
+                if (insideAura) svc.hideBubble() else if (VoiceAssistantService.isRunning) svc.showBubble() else svc.hideBubble()
+            }
+        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -71,17 +86,24 @@ class AuraAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         val info = serviceInfo
-        info?.flags = info?.flags?.or(AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) ?: 0
+        info?.flags = info?.flags?.or(
+            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        ) ?: 0
         serviceInfo = info
         uiLog("Accessibility Service Connected")
         setupFloatingBubble()
+        refreshFloatingBubble()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString() ?: ""
             val insideAura = (pkg == "com.aura.assistant")
-            if (insideAura) hideBubble() else if (VoiceAssistantService.isRunning) showBubble()
+            val enabled = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+                .getBoolean("floating_bubble_enabled", false)
+            if (!enabled) { hideBubble(); return }
+            if (insideAura) hideBubble() else if (VoiceAssistantService.isRunning) showBubble() else hideBubble()
         }
     }
 
@@ -97,7 +119,10 @@ class AuraAccessibilityService : AccessibilityService() {
 
     private fun uiLog(message: String) {
         try {
-            val intent = Intent(ACTION_LOG).apply { setPackage(packageName); putExtra(EXTRA_LOG_MSG, "[A11y] $message") }
+            val intent = Intent(ACTION_LOG).apply {
+                setPackage(packageName)
+                putExtra(EXTRA_LOG_MSG, "[A11y] $message")
+            }
             sendBroadcast(intent)
         } catch (_: Exception) {}
     }
@@ -110,7 +135,8 @@ class AuraAccessibilityService : AccessibilityService() {
 
     private fun showBubble() {
         if (floatingBubble != null) return
-        val enabled = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE).getBoolean("floating_bubble_enabled", false)
+        val enabled = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+            .getBoolean("floating_bubble_enabled", false)
         if (!enabled) return
         if (!android.provider.Settings.canDrawOverlays(this)) return
 
@@ -252,7 +278,13 @@ class AuraAccessibilityService : AccessibilityService() {
         return Pair(sb.toString(), map)
     }
 
-    private fun collectNodes(node: AccessibilityNodeInfo?, map: MutableMap<Int, AccessibilityNodeInfo>, sb: StringBuilder, startId: Int, maxNodes: Int): Int {
+    private fun collectNodes(
+        node: AccessibilityNodeInfo?,
+        map: MutableMap<Int, AccessibilityNodeInfo>,
+        sb: StringBuilder,
+        startId: Int,
+        maxNodes: Int
+    ): Int {
         if (node == null || map.size >= maxNodes) return startId
         val rect = Rect(); node.getBoundsInScreen(rect)
         val w = rect.width(); val h = rect.height()
@@ -486,7 +518,6 @@ class AuraAccessibilityService : AccessibilityService() {
         if (node == null) return null
         val t = node.text?.toString() ?: ""; val d = node.contentDescription?.toString() ?: ""
         if ((t.contains(target, ignoreCase = true) || d.contains(target, ignoreCase = true)) && node.isVisibleToUser) {
-            // Chrome: ignore top URL/search region
             val pkg = rootInActiveWindow?.packageName?.toString() ?: ""
             if (pkg == "com.android.chrome") {
                 val rect = Rect()
