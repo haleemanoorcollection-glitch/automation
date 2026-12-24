@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
@@ -780,7 +780,7 @@ class MainActivity : AppCompatActivity() {
                         if (idx >= 0) {
                             val b64 = dataUrlOrUrl.substring(idx + 1)
                             val bytes = Base64.decode(b64, Base64.DEFAULT)
-                            Bitmap.decodeByteArray(bytes, 0, bytes.size)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         } else null
                     }
                     else -> null
