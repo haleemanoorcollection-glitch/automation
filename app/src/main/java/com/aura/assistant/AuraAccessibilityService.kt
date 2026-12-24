@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.PixelFormat
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
@@ -16,8 +17,14 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.Display
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.FrameLayout
+import android.widget.TextView
 import java.io.ByteArrayOutputStream
 
 class AuraAccessibilityService : AccessibilityService() {
@@ -52,9 +59,13 @@ class AuraAccessibilityService : AccessibilityService() {
         fun clickText(targetText: String): Boolean = instance?.clickByTextOrDesc(targetText) ?: false
         fun readScreenText(): String = instance?.extractScreenText() ?: ""
         fun captureScreenJpegBase64(): String? = instance?.takeScreenshotBase64()
+        fun swipeNextReel(): Boolean = instance?.performSwipeNextReel() ?: false
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var floatingBubble: View? = null
+    private var floatingExpanded = false
+    private var windowManager: WindowManager? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -63,11 +74,25 @@ class AuraAccessibilityService : AccessibilityService() {
         info?.flags = info?.flags?.or(AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) ?: 0
         serviceInfo = info
         uiLog("Accessibility Service Connected")
+        setupFloatingBubble()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = event.packageName?.toString() ?: ""
+            val insideAura = (pkg == "com.aura.assistant")
+            if (insideAura) hideBubble() else if (VoiceAssistantService.isRunning) showBubble()
+        }
+    }
+
     override fun onInterrupt() {}
-    override fun onDestroy() { instance = null; super.onDestroy() }
+
+    override fun onDestroy() {
+        removeFloatingBubble()
+        instance = null
+        super.onDestroy()
+    }
+
     private fun performGlobalActionInternal(action: Int): Boolean = super.performGlobalAction(action)
 
     private fun uiLog(message: String) {
@@ -76,6 +101,63 @@ class AuraAccessibilityService : AccessibilityService() {
             sendBroadcast(intent)
         } catch (_: Exception) {}
     }
+
+    // ==================== Floating Aura Bubble ====================
+
+    private fun setupFloatingBubble() {
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    }
+
+    private fun showBubble() {
+        if (floatingBubble != null) return
+        val enabled = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE).getBoolean("floating_bubble_enabled", false)
+        if (!enabled) return
+        if (!android.provider.Settings.canDrawOverlays(this)) return
+
+        val bubble = FrameLayout(this).apply {
+            val tv = TextView(this@AuraAccessibilityService).apply {
+                text = "Aura"
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = 14f
+                setPadding(24, 16, 24, 16)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(android.graphics.Color.parseColor("#8B5CF6"))
+                }
+            }
+            addView(tv)
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
+            x = 20
+            y = 120
+        }
+        bubble.setOnClickListener { expandBubble() }
+        windowManager?.addView(bubble, params)
+        floatingBubble = bubble
+    }
+
+    private fun expandBubble() {
+        floatingExpanded = !floatingExpanded
+        uiLog("Floating bubble ${if (floatingExpanded) "expanded" else "collapsed"}")
+    }
+
+    private fun hideBubble() {
+        try { floatingBubble?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
+        floatingBubble = null
+    }
+
+    private fun removeFloatingBubble() {
+        hideBubble()
+    }
+
+    // ==================== Screenshot ====================
 
     private fun takeScreenshotBase64(): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
@@ -103,6 +185,8 @@ class AuraAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {}
         return result
     }
+
+    // ==================== Clipboard / WhatsApp / Scroll ====================
 
     private fun setClipboard(text: String) {
         try {
@@ -249,6 +333,14 @@ class AuraAccessibilityService : AccessibilityService() {
         return dispatchGestureOnMain(path, 220, "scroll_$direction")
     }
 
+    private fun performSwipeNextReel(): Boolean {
+        val width = screenW(); val height = screenH(); val cx = width * 0.5f
+        val path = Path()
+        path.moveTo(cx, height * 0.78f)
+        path.lineTo(cx, height * 0.22f)
+        return dispatchGestureOnMain(path, 180, "swipe_next_reel")
+    }
+
     private fun screenW(): Float = resources.displayMetrics.widthPixels.toFloat()
     private fun screenH(): Float = resources.displayMetrics.heightPixels.toFloat()
 
@@ -393,7 +485,24 @@ class AuraAccessibilityService : AccessibilityService() {
     private fun findNodeByTextOrDesc(node: AccessibilityNodeInfo?, target: String): AccessibilityNodeInfo? {
         if (node == null) return null
         val t = node.text?.toString() ?: ""; val d = node.contentDescription?.toString() ?: ""
-        if ((t.contains(target, ignoreCase = true) || d.contains(target, ignoreCase = true)) && node.isVisibleToUser) return node
+        if ((t.contains(target, ignoreCase = true) || d.contains(target, ignoreCase = true)) && node.isVisibleToUser) {
+            // Chrome: ignore top URL/search region
+            val pkg = rootInActiveWindow?.packageName?.toString() ?: ""
+            if (pkg == "com.android.chrome") {
+                val rect = Rect()
+                node.getBoundsInScreen(rect)
+                if (rect.top < 320) {
+                    for (i in 0 until node.childCount) {
+                        val child = node.getChild(i) ?: continue
+                        val found = findNodeByTextOrDesc(child, target)
+                        if (found != null) { child.recycle(); return found }
+                        child.recycle()
+                    }
+                    return null
+                }
+            }
+            return node
+        }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val found = findNodeByTextOrDesc(child, target); if (found != null) { child.recycle(); return found }; child.recycle()
