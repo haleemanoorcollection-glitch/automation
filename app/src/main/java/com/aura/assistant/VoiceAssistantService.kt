@@ -8,8 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioFormat
@@ -91,7 +89,6 @@ class VoiceAssistantService : Service() {
         @Volatile var isRunning: Boolean = false; private set
         @Volatile var isMicMuted: Boolean = false
         @Volatile var isSpeakerMuted: Boolean = false
-        private var visionMode: Boolean = false
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -296,7 +293,7 @@ class VoiceAssistantService : Service() {
         })
         d.put(JSONObject().apply {
             put("name", "open_aura_section")
-            put("description", "Open an Aura section. Sections: voice, studio, games, notes, reminders, fakecall, history, settings, image, video.")
+            put("description", "Open an Aura section. Sections: voice, studio, video, games, image, notes, reminders, fakecall, history, settings.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply { put("section", JSONObject().apply { put("type", "STRING"); put("description", "Section name") }) })
@@ -394,7 +391,7 @@ class VoiceAssistantService : Service() {
         })
         d.put(JSONObject().apply {
             put("name", "edit_uploaded_video")
-            put("description", "Edit an uploaded video. action: trim, aspect_9_16, filter (bw/warm/vivid), text. value: parameter for action (e.g. '0-10', 'Made by Ahmad').")
+            put("description", "Edit an uploaded video. action: trim, aspect_9_16, filter (bw/warm/vivid), text. value: parameter for action.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -939,7 +936,6 @@ class VoiceAssistantService : Service() {
 
     private fun editUploadedVideo(action: String, value: String): String {
         try {
-            // Forward command to MainActivity JS (where Media3 Transformer UI lives)
             val intent = Intent("com.aura.assistant.VIDEO_EDIT_CMD").apply {
                 setPackage(packageName)
                 putExtra("action", action)
@@ -1248,33 +1244,39 @@ STRICT RULES:
         } catch (e: Exception) { "error:${e.message}" }
     }
 
-    private fun openAuraApp(): String = try {
-        startActivity(Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        })
-        "aura_opened"
-    } catch (e: Exception) { "error:${e.message}" }
+    private fun openAuraApp(): String {
+        return try {
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            })
+            "aura_opened"
+        } catch (e: Exception) { "error:${e.message}" }
+    }
 
-    private fun openDialer(): String = try {
-        startActivity(Intent(Intent.ACTION_DIAL).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
-        "dialer_opened"
-    } catch (e: Exception) { "error:${e.message}" }
+    private fun openDialer(): String {
+        return try {
+            startActivity(Intent(Intent.ACTION_DIAL).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+            "dialer_opened"
+        } catch (e: Exception) { "error:${e.message}" }
+    }
 
-    private fun openWhatsAppCopy(): String = try {
-        val userManager = getSystemService(Context.USER_SERVICE) as UserManager
-        val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
-        val mainUser = android.os.Process.myUserHandle()
-        for (profile in userManager.userProfiles) {
-            if (profile == mainUser) continue
-            val activities = launcherApps.getActivityList("com.whatsapp", profile)
-            if (activities.isNotEmpty()) {
-                val component = android.content.ComponentName(activities[0].applicationInfo.packageName, activities[0].name)
-                launcherApps.startMainActivity(component, profile, null, null)
-                return "whatsapp_copy_opened"
+    private fun openWhatsAppCopy(): String {
+        return try {
+            val userManager = getSystemService(Context.USER_SERVICE) as UserManager
+            val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+            val mainUser = android.os.Process.myUserHandle()
+            for (profile in userManager.userProfiles) {
+                if (profile == mainUser) continue
+                val activities = launcherApps.getActivityList("com.whatsapp", profile)
+                if (activities.isNotEmpty()) {
+                    val component = android.content.ComponentName(activities[0].applicationInfo.packageName, activities[0].name)
+                    launcherApps.startMainActivity(component, profile, null, null)
+                    return "whatsapp_copy_opened"
+                }
             }
-        }
-        "whatsapp_copy_not_found"
-    } catch (e: Exception) { "error:${e.message}" }
+            "whatsapp_copy_not_found"
+        } catch (e: Exception) { "error:${e.message}" }
+    }
 
     private fun searchYouTube(query: String): String {
         val trimmed = query.trim()
@@ -1336,26 +1338,32 @@ STRICT RULES:
         } catch (e: Exception) { "error:${e.message}" }
     }
 
-    private fun toggleFlashlight(state: Boolean): String = try {
-        val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
-            val characteristics = cameraManager.getCameraCharacteristics(id)
-            characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-        } ?: return "no_flash"
-        cameraManager.setTorchMode(cameraId, state)
-        if (state) "flash_on" else "flash_off"
-    } catch (e: Exception) { "error:${e.message}" }
+    private fun toggleFlashlight(state: Boolean): String {
+        return try {
+            val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                val characteristics = cameraManager.getCameraCharacteristics(id)
+                characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return "no_flash"
+            cameraManager.setTorchMode(cameraId, state)
+            if (state) "flash_on" else "flash_off"
+        } catch (e: Exception) { "error:${e.message}" }
+    }
 
-    private fun adjustVolume(direction: String): String = try {
-        val adjust = when (direction.lowercase().trim()) { "up" -> AudioManager.ADJUST_RAISE; "down" -> AudioManager.ADJUST_LOWER; else -> return "invalid_direction" }
-        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, adjust, AudioManager.FLAG_SHOW_UI)
-        if (direction == "up") "volume_up" else "volume_down"
-    } catch (e: Exception) { "error:${e.message}" }
+    private fun adjustVolume(direction: String): String {
+        return try {
+            val adjust = when (direction.lowercase().trim()) { "up" -> AudioManager.ADJUST_RAISE; "down" -> AudioManager.ADJUST_LOWER; else -> return "invalid_direction" }
+            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, adjust, AudioManager.FLAG_SHOW_UI)
+            if (direction == "up") "volume_up" else "volume_down"
+        } catch (e: Exception) { "error:${e.message}" }
+    }
 
-    private fun getBatteryLevel(): String = try {
-        val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        if (level in 0..100) level.toString() else "unknown"
-    } catch (e: Exception) { "error:${e.message}" }
+    private fun getBatteryLevel(): String {
+        return try {
+            val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            if (level in 0..100) level.toString() else "unknown"
+        } catch (e: Exception) { "error:${e.message}" }
+    }
 
     private fun closeOrNavigate(action: String): String {
         if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
@@ -1385,17 +1393,25 @@ STRICT RULES:
         return if (text.isBlank()) "screen_empty" else text
     }
 
-    private fun mediaControl(command: String): String = try {
-        val keyCode = when (command.lowercase().trim()) {
-            "play", "pause", "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
-            "previous", "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
-            else -> return "invalid_command"
+    // ==================== FIXED: mediaControl (block body) ====================
+
+    private fun mediaControl(command: String): String {
+        return try {
+            val keyCode = when (command.lowercase().trim()) {
+                "play", "pause", "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                "previous", "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                else -> return "invalid_command"
+            }
+            audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            "media_$command"
+        } catch (e: Exception) {
+            "error:${e.message}"
         }
-        audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-        audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-        "media_$command"
-    } catch (e: Exception) { "error:${e.message}" }
+    }
+
+    // ==================== Existing Tool Implementations (cont.) ====================
 
     private fun searchGoogle(query: String): String {
         val trimmed = query.trim()
@@ -1422,15 +1438,17 @@ STRICT RULES:
         }
     }
 
-    private fun openSettingPanel(panelType: String): String = try {
-        val intent = when (panelType.lowercase().trim()) {
-            "wifi", "internet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_WIFI_SETTINGS)
-            "volume" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_VOLUME) else Intent(Settings.ACTION_SOUND_SETTINGS)
-            "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-            else -> Intent(Settings.ACTION_SETTINGS)
-        }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-        startActivity(intent); "panel_${panelType}_opened"
-    } catch (e: Exception) { "error:${e.message}" }
+    private fun openSettingPanel(panelType: String): String {
+        return try {
+            val intent = when (panelType.lowercase().trim()) {
+                "wifi", "internet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_WIFI_SETTINGS)
+                "volume" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_VOLUME) else Intent(Settings.ACTION_SOUND_SETTINGS)
+                "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                else -> Intent(Settings.ACTION_SETTINGS)
+            }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            startActivity(intent); "panel_${panelType}_opened"
+        } catch (e: Exception) { "error:${e.message}" }
+    }
 
     // ==================== Notification ====================
 
