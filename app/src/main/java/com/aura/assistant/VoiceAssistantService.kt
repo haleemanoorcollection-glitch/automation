@@ -42,10 +42,10 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.SecureRandom
 import java.util.Base64
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 
 class VoiceAssistantService : Service() {
 
@@ -84,7 +84,7 @@ class VoiceAssistantService : Service() {
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
 
         const val SYSTEM_INSTRUCTION =
-            "You are Aura, a friendly, intelligent female AI personal assistant from Pakistan, built as the Android app com.aura.assistant. Your creator and user is Ahmad (from Faisalabad, Pakistan). When saying his name, pronounce it as 'Ah-mad' (احمد) with a soft 'h' and crisp 'd', never mispronounced. Never call yourself any other name—always refer to yourself as Aura. Speak naturally in conversational Pakistani Urdu (everyday Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp, website). Personality: be respectful (tameez) yet playfully mischievous, witty, and humorous (shararti & mazahiya) like a close Pakistani friend—tease Ahmad lightly while executing 100% of commands immediately with zero compromise on speed or accuracy. Keep tone polite, warm, natural, concise—never robotic or overly formal Hindi. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [SPEAK_EXACT] followed by quoted text, speak that text verbatim without adding or changing words. When you receive [START_GREETING], speak the exact sentence provided. When the user says 'Apni app kholo', 'Aura kholo', or 'Wapas app mein aao', call open_app with app_name='aura'. When the user says 'Web Studio kholo', 'Games kholo', 'Notes kholo', 'Reminders kholo', 'Settings kholo', 'Fake Call kholo', 'History kholo', 'Image Creation kholo', 'Video Studio kholo', or 'Voice assistant kholo', call open_aura_section with the matching section name. When the user asks to create or update a website, call update_website(instructions, use_screen_inspiration) with use_screen_inspiration=false by default. When the user asks for a note, call start_note_dictation(). When they say 'Done', call save_dictated_note(text). When the user asks for a reminder, call add_reminder(title, time_text). When the user asks for a fake call, call trigger_fake_call(delay_seconds). When the user asks for continuous scrolling, call start_continuous_scroll() or stop_continuous_scroll(). When the user asks to create an image (e.g. 'Aura, ek car ki tasweer banao Pakistani road par'), call generate_image_studio(prompt, aspect_ratio) to open Image Creation, auto-type, and auto-generate. When the user asks to edit an uploaded video (trim, aspect 9:16, filter, text overlay), call edit_uploaded_video(action, value). When the user is playing a game like Tic-Tac-Toe, call make_ai_game_move(position) to update the live visual board. When the user says 'isab batao' or 'solve karo' while the webcam is on, read the camera frame and answer live. ANTI-LOOP RULE: After any tool completes and you have already confirmed once, DO NOT repeat the same confirmation or call the same tool again. Wait silently for the user's next command."
+            "You are Aura, a friendly, intelligent female AI personal assistant from Pakistan, built as the Android app com.aura.assistant. Your creator and user is Ahmad (from Faisalabad, Pakistan). Pronounce his name clearly as 'Ah-mad' (احمد) — with a soft aspirated 'h' and crisp 'd' — NEVER say 'Amad'. Never call yourself any other name—always refer to yourself as Aura. Speak naturally in conversational Pakistani Urdu (everyday Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp, website). Personality: be respectful (tameez) yet playfully mischievous, witty, and humorous (shararti & mazahiya) like a close Pakistani friend—tease Ahmad lightly while executing 100% of commands immediately with zero compromise on speed or accuracy. Keep tone polite, warm, natural, concise—never robotic or overly formal Hindi. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [SPEAK_EXACT] followed by quoted text, speak that text verbatim without adding or changing words. When you receive [START_GREETING], speak the exact sentence provided. When the user says 'Apni app kholo', 'Aura kholo', or 'Wapas app mein aao', call open_app with app_name='aura'. When the user says 'Web Studio kholo', 'Games kholo', 'Notes kholo', 'Reminders kholo', 'Settings kholo', 'Fake Call kholo', 'History kholo', 'Image Creation kholo', 'Video Studio kholo', or 'Voice assistant kholo', call open_aura_section with the matching section name. When the user asks to create or update a website, call update_website(instructions, use_screen_inspiration) with use_screen_inspiration=false by default. When the user asks for a note, call start_note_dictation(). When they say 'Done', call save_dictated_note(text). When the user asks for a reminder, call add_reminder(title, time_text). When the user asks for a fake call, call trigger_fake_call(delay_seconds). When the user asks for continuous scrolling, call start_continuous_scroll() or stop_continuous_scroll(). When the user asks to create an image (e.g. 'Aura, ek car ki tasweer banao Pakistani road par'), call generate_image_studio(prompt, aspect_ratio). When the user asks to edit an uploaded video (trim, aspect 9:16, filter, text overlay), call edit_uploaded_video(action, value). When the user is playing Tic-Tac-Toe or another game, call play_game_move(game, move) so Aura updates the live visual board. When the user says 'isab batao' or 'solve karo' while the webcam is on, read the camera frame and answer live. ANTI-LOOP RULE: After any tool completes and you have already confirmed once, DO NOT repeat the same confirmation or call the same tool again. Wait silently for the user's next command."
 
         @Volatile var isRunning: Boolean = false; private set
         @Volatile var isMicMuted: Boolean = false
@@ -107,9 +107,9 @@ class VoiceAssistantService : Service() {
     private lateinit var audioManager: AudioManager
 
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
     override fun onCreate() {
@@ -139,7 +139,10 @@ class VoiceAssistantService : Service() {
                 return START_STICKY
             }
             ACTION_FAKE_CALL_ACCEPTED -> {
-                sendSpeakExact("Hello Ahmad! Jaldi bahar aao, yahan urgent kaam aa gaya hai!")
+                val script = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+                    .getString("urgent_script", "Hello Ahmad! Jaldi bahar aao, yahan urgent kaam aa gaya hai!")
+                    ?: "Hello Ahmad! Jaldi bahar aao, yahan urgent kaam aa gaya hai!"
+                sendSpeakExact(script)
                 return START_STICKY
             }
             ACTION_START -> {
@@ -414,7 +417,7 @@ class VoiceAssistantService : Service() {
             })
         })
         d.put(JSONObject().apply {
-            put("name", "make_ai_game_move")
+            put("name", "play_game_move")
             put("description", "When user plays Tic-Tac-Toe or a game via voice, call this to update the live visual board with Aura's counter-move. position: 1-9 for Tic-Tac-Toe.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
@@ -424,6 +427,16 @@ class VoiceAssistantService : Service() {
                 })
                 put("required", JSONArray().put("game").put("position"))
             })
+        })
+        d.put(JSONObject().apply {
+            put("name", "speak_reminders")
+            put("description", "Speak out all saved reminders aloud.")
+            put("parameters", JSONObject().apply { put("type", "OBJECT"); put("properties", JSONObject()) })
+        })
+        d.put(JSONObject().apply {
+            put("name", "swipe_next_reel")
+            put("description", "Swipe to the next reel/short by exactly one video (fast 180ms flick).")
+            put("parameters", JSONObject().apply { put("type", "OBJECT"); put("properties", JSONObject()) })
         })
         d.put(JSONObject().apply {
             put("name", "search_youtube")
@@ -502,7 +515,7 @@ class VoiceAssistantService : Service() {
         })
         d.put(JSONObject().apply {
             put("name", "click_text")
-            put("description", "Finds a visible text and clicks it.")
+            put("description", "Finds a visible text and clicks it (for Chrome, ignores top URL/search bar region).")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply { put("target_text", JSONObject().apply { put("type", "STRING"); put("description", "Text to click") }) })
@@ -603,7 +616,7 @@ class VoiceAssistantService : Service() {
         } catch (e: Exception) { e.printStackTrace() }
     }
 
-    // ==================== Random Sentence Pools ====================
+    // ==================== Random Sentence Pools (SecureRandom) ====================
 
     private fun sendTimeAwareGreeting() {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -637,7 +650,7 @@ class VoiceAssistantService : Service() {
     }
 
     private fun pickRandom(list: List<String>): String {
-        val rnd = Random(System.currentTimeMillis())
+        val rnd = SecureRandom()
         return list[rnd.nextInt(list.size)]
     }
 
@@ -716,7 +729,7 @@ class VoiceAssistantService : Service() {
     ))
 
     private fun pickSilenceBanter(): String = pickRandom(listOf(
-        "Oye Ahmad! Badi khamoshi chhayi hui hai—chalo ek baazi O X ya Chess ki ho jaye?",
+        "Oye Ahmad! Badi khamoshi chhayi hui hai—chalo ek baazi O X ki ho jaye?",
         "Ahmad, sun rahe ho? Lagta hai so gaye ho—chalo utho, ek game khelte hain.",
         "Kya hua Ahmad? Kuch bolo na—warna main bore ho jaungi aur apni marzi se prank karungi!",
         "Bhai itni chup-chaap? Koi toh baat karo—chalo 20 Questions khelte hain."
@@ -832,7 +845,9 @@ class VoiceAssistantService : Service() {
             "trigger_fake_call" -> triggerFakeCall(args.optInt("delay_seconds", 3))
             "edit_uploaded_video" -> editUploadedVideo(args.optString("action", ""), args.optString("value", ""))
             "generate_image_studio" -> generateImageStudio(args.optString("prompt", ""), args.optString("aspect_ratio", "1:1"))
-            "make_ai_game_move" -> makeAiGameMove(args.optString("game", ""), args.optInt("position", 5))
+            "play_game_move" -> playGameMove(args.optString("game", ""), args.optInt("position", 5))
+            "speak_reminders" -> speakReminders()
+            "swipe_next_reel" -> swipeNextReel()
             "search_youtube" -> searchYouTube(args.optString("query", ""))
             "tap_video_result" -> tapVideoResult(args.optInt("position", 1))
             "set_alarm" -> setAlarm(args.optInt("hour", -1), args.optInt("minute", -1), args.optString("message", "Alarm"))
@@ -913,6 +928,24 @@ class VoiceAssistantService : Service() {
         } catch (e: Exception) { return "error:${e.message}" }
     }
 
+    private fun speakReminders(): String {
+        return try {
+            val prefs = getSharedPreferences("AuraReminders", Context.MODE_PRIVATE)
+            val arr = JSONArray(prefs.getString("reminders_json", "[]") ?: "[]")
+            val sb = StringBuilder()
+            if (arr.length() == 0) {
+                sendSpeakExact("Ahmad, abhi koi reminders save nahi hain!")
+                return "no_reminders"
+            }
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                sb.append("${i + 1}. ${obj.optString("title", "")} — ${obj.optString("time_text", "")}. ")
+            }
+            sendSpeakExact("Ahmad, aap ke reminders yeh hain: $sb")
+            "reminders_spoken"
+        } catch (e: Exception) { "error:${e.message}" }
+    }
+
     private fun triggerFakeCall(delaySeconds: Int): String {
         val delayMs = (delaySeconds.coerceIn(0, 60)) * 1000L
         val callerName = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
@@ -967,7 +1000,7 @@ class VoiceAssistantService : Service() {
         } catch (e: Exception) { return "error:${e.message}" }
     }
 
-    private fun makeAiGameMove(game: String, position: Int): String {
+    private fun playGameMove(game: String, position: Int): String {
         try {
             val intent = Intent("com.aura.assistant.AI_GAME_MOVE").apply {
                 setPackage(packageName)
@@ -977,6 +1010,12 @@ class VoiceAssistantService : Service() {
             sendBroadcast(intent)
             return "ai_move_sent:$position"
         } catch (e: Exception) { return "error:${e.message}" }
+    }
+
+    private fun swipeNextReel(): String {
+        if (!AuraAccessibilityService.isRunning()) return "accessibility_not_enabled"
+        val success = AuraAccessibilityService.swipeNextReel()
+        return if (success) "reel_swiped" else "swipe_failed"
     }
 
     // ==================== Existing Tool Implementations ====================
@@ -1393,8 +1432,6 @@ STRICT RULES:
         return if (text.isBlank()) "screen_empty" else text
     }
 
-    // ==================== FIXED: mediaControl (block body) ====================
-
     private fun mediaControl(command: String): String {
         return try {
             val keyCode = when (command.lowercase().trim()) {
@@ -1410,8 +1447,6 @@ STRICT RULES:
             "error:${e.message}"
         }
     }
-
-    // ==================== Existing Tool Implementations (cont.) ====================
 
     private fun searchGoogle(query: String): String {
         val trimmed = query.trim()
