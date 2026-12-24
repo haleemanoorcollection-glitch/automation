@@ -70,7 +70,7 @@ class AuraAccessibilityService : AccessibilityService() {
                     svc.hideBubble()
                     return
                 }
-                val pkg = svc.getActivePackageName()
+                val pkg = getActivePackageName()
                 val insideAura = (pkg == "com.aura.assistant")
                 if (insideAura) svc.hideBubble() else if (VoiceAssistantService.isRunning) svc.showBubble() else svc.hideBubble()
             }
