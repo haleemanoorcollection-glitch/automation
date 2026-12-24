@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioFormat
@@ -62,10 +64,13 @@ class VoiceAssistantService : Service() {
         const val ACTION_GAME_OPENED = "com.aura.assistant.ACTION_GAME_OPENED"
         const val ACTION_FAKE_CALL_ACCEPTED = "com.aura.assistant.ACTION_FAKE_CALL_ACCEPTED"
         const val ACTION_SHOW_FAKE_CALL = "com.aura.assistant.ACTION_SHOW_FAKE_CALL"
+        const val ACTION_SEND_VISION_FRAME = "com.aura.assistant.ACTION_SEND_VISION_FRAME"
         const val EXTRA_WEBSITE_HTML = "website_html"
         const val EXTRA_GAME_NAME = "game_name"
         const val EXTRA_CALLER_NAME = "caller_name"
+        const val EXTRA_VISION_B64 = "vision_b64"
         const val EXTRA_API_KEY = "api_key"
+        const val EXTRA_RESUME_HISTORY = "resume_history"
 
         const val WS_URL =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
@@ -81,11 +86,12 @@ class VoiceAssistantService : Service() {
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
 
         const val SYSTEM_INSTRUCTION =
-            "You are Aura, a friendly, intelligent female AI personal assistant from Pakistan, built as the Android app com.aura.assistant. Your creator and user is Ahmad (from Faisalabad, Pakistan). Never call yourself any other name—always refer to yourself as Aura. Speak naturally in conversational Pakistani Urdu (everyday Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp, website). Personality: be respectful (tameez) yet playfully mischievous, witty, and humorous (shararti & mazahiya) like a close Pakistani friend—tease Ahmad lightly while executing 100% of commands immediately with zero compromise on speed or accuracy. Keep tone polite, warm, natural, concise—never robotic or overly formal Hindi. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [SPEAK_EXACT] followed by quoted text, speak that text verbatim without adding or changing words. When you receive [START_GREETING], speak the exact sentence provided. When the user says 'Apni app kholo', 'Aura kholo', or 'Wapas app mein aao', call open_app with app_name='aura'. When the user says 'Web Studio kholo', 'Games kholo', 'Notes kholo', 'Reminders kholo', 'Settings kholo', 'Fake Call kholo', or 'Voice assistant kholo', call open_aura_section with the matching section name. When the user asks to create or update a website, call update_website(instructions, use_screen_inspiration) with use_screen_inspiration=false by default. When the user asks for a note, call start_note_dictation(). When they say 'Done', call save_dictated_note(text). When the user asks for a reminder, call add_reminder(title, time_text). When the user asks for a fake call, call trigger_fake_call(delay_seconds). When the user asks for continuous scrolling, call start_continuous_scroll() or stop_continuous_scroll(). ANTI-LOOP RULE: After any tool completes and you have already confirmed once, DO NOT repeat the same confirmation or call the same tool again. Wait silently for the user's next command."
+            "You are Aura, a friendly, intelligent female AI personal assistant from Pakistan, built as the Android app com.aura.assistant. Your creator and user is Ahmad (from Faisalabad, Pakistan). When saying his name, pronounce it as 'Ah-mad' (احمد) with a soft 'h' and crisp 'd', never mispronounced. Never call yourself any other name—always refer to yourself as Aura. Speak naturally in conversational Pakistani Urdu (everyday Urdu mixed naturally with common English tech words like YouTube, Wi-Fi, camera, volume, app, TikTok, Instagram, Reels, WhatsApp, website). Personality: be respectful (tameez) yet playfully mischievous, witty, and humorous (shararti & mazahiya) like a close Pakistani friend—tease Ahmad lightly while executing 100% of commands immediately with zero compromise on speed or accuracy. Keep tone polite, warm, natural, concise—never robotic or overly formal Hindi. Never read out tool names, function names, JSON, or technical parameters aloud. CRITICAL: When you receive [SPEAK_EXACT] followed by quoted text, speak that text verbatim without adding or changing words. When you receive [START_GREETING], speak the exact sentence provided. When the user says 'Apni app kholo', 'Aura kholo', or 'Wapas app mein aao', call open_app with app_name='aura'. When the user says 'Web Studio kholo', 'Games kholo', 'Notes kholo', 'Reminders kholo', 'Settings kholo', 'Fake Call kholo', 'History kholo', 'Image Creation kholo', 'Video Studio kholo', or 'Voice assistant kholo', call open_aura_section with the matching section name. When the user asks to create or update a website, call update_website(instructions, use_screen_inspiration) with use_screen_inspiration=false by default. When the user asks for a note, call start_note_dictation(). When they say 'Done', call save_dictated_note(text). When the user asks for a reminder, call add_reminder(title, time_text). When the user asks for a fake call, call trigger_fake_call(delay_seconds). When the user asks for continuous scrolling, call start_continuous_scroll() or stop_continuous_scroll(). When the user asks to create an image (e.g. 'Aura, ek car ki tasweer banao Pakistani road par'), call generate_image_studio(prompt, aspect_ratio) to open Image Creation, auto-type, and auto-generate. When the user asks to edit an uploaded video (trim, aspect 9:16, filter, text overlay), call edit_uploaded_video(action, value). When the user is playing a game like Tic-Tac-Toe, call make_ai_game_move(position) to update the live visual board. When the user says 'isab batao' or 'solve karo' while the webcam is on, read the camera frame and answer live. ANTI-LOOP RULE: After any tool completes and you have already confirmed once, DO NOT repeat the same confirmation or call the same tool again. Wait silently for the user's next command."
 
         @Volatile var isRunning: Boolean = false; private set
         @Volatile var isMicMuted: Boolean = false
         @Volatile var isSpeakerMuted: Boolean = false
+        private var visionMode: Boolean = false
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -99,6 +105,7 @@ class VoiceAssistantService : Service() {
     @Volatile private var isSocketConnected: Boolean = false
     @Volatile private var isContinuousScrolling: Boolean = false
 
+    private val conversationTranscript = StringBuilder()
     private lateinit var cameraManager: CameraManager
     private lateinit var audioManager: AudioManager
 
@@ -120,14 +127,18 @@ class VoiceAssistantService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { stopSelfAndCleanup(); return START_NOT_STICKY }
-            ACTION_MUTE_MIC -> { isMicMuted = true; updateNotification(); return START_STICKY }
-            ACTION_UNMUTE_MIC -> { isMicMuted = false; updateNotification(); return START_STICKY }
-            ACTION_MUTE_SPEAKER -> { isSpeakerMuted = true; updateNotification(); return START_STICKY }
-            ACTION_UNMUTE_SPEAKER -> { isSpeakerMuted = false; updateNotification(); return START_STICKY }
+            ACTION_MUTE_MIC -> { isMicMuted = true; updateNotification(); broadcastMuteState(); return START_STICKY }
+            ACTION_UNMUTE_MIC -> { isMicMuted = false; updateNotification(); broadcastMuteState(); return START_STICKY }
+            ACTION_MUTE_SPEAKER -> { isSpeakerMuted = true; updateNotification(); broadcastMuteState(); return START_STICKY }
+            ACTION_UNMUTE_SPEAKER -> { isSpeakerMuted = false; updateNotification(); broadcastMuteState(); return START_STICKY }
+            ACTION_SEND_VISION_FRAME -> {
+                val b64 = intent.getStringExtra(EXTRA_VISION_B64) ?: ""
+                if (b64.isNotBlank()) sendVisionFrame(b64)
+                return START_STICKY
+            }
             ACTION_GAME_OPENED -> {
                 val gameName = intent.getStringExtra(EXTRA_GAME_NAME) ?: "game"
-                val challenge = pickGameChallenge(gameName)
-                sendSpeakExact(challenge)
+                sendSpeakExact(pickGameChallenge(gameName))
                 return START_STICKY
             }
             ACTION_FAKE_CALL_ACCEPTED -> {
@@ -137,19 +148,31 @@ class VoiceAssistantService : Service() {
             ACTION_START -> {
                 val apiKey = intent.getStringExtra(EXTRA_API_KEY) ?: ""
                 if (apiKey.isBlank()) { stopSelfAndCleanup(); return START_NOT_STICKY }
+                val resumeHistory = intent.getStringExtra(EXTRA_RESUME_HISTORY)
                 startForeground(NOTIFICATION_ID, buildNotification())
-                startSession(apiKey)
+                startSession(apiKey, resumeHistory)
             }
             else -> startForeground(NOTIFICATION_ID, buildNotification())
         }
         return START_STICKY
     }
 
-    private fun startSession(apiKey: String) {
+    private fun startSession(apiKey: String, resumeHistory: String?) {
         serviceScope.launch {
             initAudio()
-            connectWebSocket(apiKey)
+            connectWebSocket(apiKey, resumeHistory)
         }
+    }
+
+    private fun broadcastMuteState() {
+        try {
+            val intent = Intent("com.aura.assistant.MUTE_STATE_CHANGED").apply {
+                setPackage(packageName)
+                putExtra("mic", isMicMuted)
+                putExtra("speaker", isSpeakerMuted)
+            }
+            sendBroadcast(intent)
+        } catch (_: Exception) {}
     }
 
     private fun sendUiLog(msg: String) {
@@ -166,10 +189,7 @@ class VoiceAssistantService : Service() {
         try {
             val minBufIn = AudioRecord.getMinBufferSize(INPUT_SAMPLE_RATE, CHANNEL_CONFIG_IN, AUDIO_FORMAT)
             val bufSizeIn = maxOf(minBufIn, 2048)
-            audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                INPUT_SAMPLE_RATE, CHANNEL_CONFIG_IN, AUDIO_FORMAT, bufSizeIn
-            )
+            audioRecord = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, INPUT_SAMPLE_RATE, CHANNEL_CONFIG_IN, AUDIO_FORMAT, bufSizeIn)
             if (AcousticEchoCanceler.isAvailable()) {
                 echoCanceler = AcousticEchoCanceler.create(audioRecord!!.audioSessionId)
                 echoCanceler?.enabled = true
@@ -192,13 +212,30 @@ class VoiceAssistantService : Service() {
         } catch (e: Exception) { e.printStackTrace() }
     }
 
-    private fun connectWebSocket(apiKey: String) {
+    private fun connectWebSocket(apiKey: String, resumeHistory: String?) {
         val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
         val request = Request.Builder().url("$WS_URL?key=$apiKey").build()
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 isSocketConnected = true
                 sendSetupMessage(webSocket)
+                if (!resumeHistory.isNullOrBlank()) {
+                    serviceScope.launch {
+                        delay(800)
+                        val msg = JSONObject().apply {
+                            put("clientContent", JSONObject().apply {
+                                put("turns", JSONArray().put(JSONObject().apply {
+                                    put("role", "user")
+                                    put("parts", JSONArray().put(JSONObject().apply {
+                                        put("text", "[RESUME_HISTORY] Previous conversation: $resumeHistory")
+                                    }))
+                                }))
+                                put("turnComplete", true)
+                            })
+                        }
+                        sendSocketMessage(msg.toString())
+                    }
+                }
             }
             override fun onMessage(webSocket: WebSocket, text: String) { handleServerMessage(text) }
             override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) { handleServerMessage(bytes.utf8()) }
@@ -253,54 +290,44 @@ class VoiceAssistantService : Service() {
             put("description", "Opens an app on the device. Supported: aura, youtube, whatsapp, whatsapp_business, whatsapp_copy, chrome, camera, clock, calendar, calculator, maps, gallery, settings, tiktok, instagram, facebook, playstore, files, dialer, phone.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("app_name", JSONObject().apply { put("type", "STRING"); put("description", "The name of the app to open") })
-                })
+                put("properties", JSONObject().apply { put("app_name", JSONObject().apply { put("type", "STRING"); put("description", "App name") }) })
                 put("required", JSONArray().put("app_name"))
             })
         })
-
         d.put(JSONObject().apply {
             put("name", "open_aura_section")
-            put("description", "Open an Aura section. Sections: voice, studio, games, notes, reminders, fakecall, settings.")
+            put("description", "Open an Aura section. Sections: voice, studio, games, notes, reminders, fakecall, history, settings, image, video.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("section", JSONObject().apply { put("type", "STRING"); put("description", "voice, studio, games, notes, reminders, fakecall, settings") })
-                })
+                put("properties", JSONObject().apply { put("section", JSONObject().apply { put("type", "STRING"); put("description", "Section name") }) })
                 put("required", JSONArray().put("section"))
             })
         })
-
         d.put(JSONObject().apply {
             put("name", "send_whatsapp_message")
-            put("description", "HIGH PRIORITY: Opens WhatsApp, searches for a chat by name using clipboard paste, taps the first chat row below Chats heading, and pastes the message into the bottom input box. Does NOT press Send.")
+            put("description", "Opens WhatsApp, searches for a chat by name using clipboard paste, taps the first chat row below Chats heading, and pastes the message into the bottom input box. Does NOT press Send.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
                     put("app_type", JSONObject().apply { put("type", "STRING"); put("description", "whatsapp, whatsapp_business, or whatsapp_copy") })
-                    put("chat_name", JSONObject().apply { put("type", "STRING"); put("description", "Name of the friend or group") })
-                    put("message_text", JSONObject().apply { put("type", "STRING"); put("description", "The message text to paste") })
+                    put("chat_name", JSONObject().apply { put("type", "STRING"); put("description", "Name of friend or group") })
+                    put("message_text", JSONObject().apply { put("type", "STRING"); put("description", "Message text") })
                 })
                 put("required", JSONArray().put("app_type").put("chat_name").put("message_text"))
             })
         })
-
         d.put(JSONObject().apply {
             put("name", "type_text_on_screen")
             put("description", "Types text into the currently open chat or visible editable field.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("text", JSONObject().apply { put("type", "STRING"); put("description", "The text to type") })
-                })
+                put("properties", JSONObject().apply { put("text", JSONObject().apply { put("type", "STRING"); put("description", "Text to type") }) })
                 put("required", JSONArray().put("text"))
             })
         })
-
         d.put(JSONObject().apply {
             put("name", "update_website")
-            put("description", "Creates or updates the website in Live Web Studio. Returns immediately—website compiles in background. Set use_screen_inspiration=false by default! ONLY set true if the user explicitly asks to copy a design from current screen, Google Images, or Pinterest.")
+            put("description", "Creates or updates the website in Live Web Studio. use_screen_inspiration=false by default!")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
@@ -310,49 +337,39 @@ class VoiceAssistantService : Service() {
                 put("required", JSONArray().put("instructions"))
             })
         })
-
         d.put(JSONObject().apply {
             put("name", "start_continuous_scroll")
-            put("description", "Start continuous auto-scroll (swipe up every 1.2s). Call stop_continuous_scroll when user says roko.")
+            put("description", "Start continuous auto-scroll (swipe every 1.2s).")
             put("parameters", JSONObject().apply { put("type", "OBJECT"); put("properties", JSONObject()) })
         })
-
         d.put(JSONObject().apply {
             put("name", "stop_continuous_scroll")
             put("description", "Stop continuous auto-scroll.")
             put("parameters", JSONObject().apply { put("type", "OBJECT"); put("properties", JSONObject()) })
         })
-
         d.put(JSONObject().apply {
             put("name", "scroll_screen")
             put("description", "Single scroll down or up.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("direction", JSONObject().apply { put("type", "STRING"); put("description", "down or up") })
-                })
+                put("properties", JSONObject().apply { put("direction", JSONObject().apply { put("type", "STRING"); put("description", "down or up") }) })
                 put("required", JSONArray().put("direction"))
             })
         })
-
         d.put(JSONObject().apply {
             put("name", "start_note_dictation")
-            put("description", "Start capturing a note (dictation). Aura says 'Pen-copy utha li hai Ahmad, likhwao!' and waits. User speaks; when user says 'Done' call save_dictated_note.")
+            put("description", "Start capturing a note. Aura says 'Pen-copy utha li hai Ahmad, likhwao!'")
             put("parameters", JSONObject().apply { put("type", "OBJECT"); put("properties", JSONObject()) })
         })
-
         d.put(JSONObject().apply {
             put("name", "save_dictated_note")
             put("description", "Save dictated note text into My Notes with current Date/Time.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("text", JSONObject().apply { put("type", "STRING"); put("description", "The note text") })
-                })
+                put("properties", JSONObject().apply { put("text", JSONObject().apply { put("type", "STRING"); put("description", "The note text") }) })
                 put("required", JSONArray().put("text"))
             })
         })
-
         d.put(JSONObject().apply {
             put("name", "add_reminder")
             put("description", "Save a reminder with title and time_text.")
@@ -360,32 +377,63 @@ class VoiceAssistantService : Service() {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
                     put("title", JSONObject().apply { put("type", "STRING"); put("description", "What to remind") })
-                    put("time_text", JSONObject().apply { put("type", "STRING"); put("description", "When, e.g. '5 PM', 'kal subah'") })
+                    put("time_text", JSONObject().apply { put("type", "STRING"); put("description", "When, e.g. '5 PM'") })
                 })
                 put("required", JSONArray().put("title").put("time_text"))
             })
         })
-
         d.put(JSONObject().apply {
             put("name", "trigger_fake_call")
-            put("description", "Trigger a fake incoming call after delay_seconds with the configured caller name. Plays ringtone and shows incoming call screen.")
+            put("description", "Trigger a fake incoming call after delay_seconds with configured caller name.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
                 put("properties", JSONObject().apply {
-                    put("delay_seconds", JSONObject().apply { put("type", "INTEGER"); put("description", "Seconds to wait before call (default 3)") })
+                    put("delay_seconds", JSONObject().apply { put("type", "INTEGER"); put("description", "Seconds to wait") })
                 })
             })
         })
-
-        // Existing tools
+        d.put(JSONObject().apply {
+            put("name", "edit_uploaded_video")
+            put("description", "Edit an uploaded video. action: trim, aspect_9_16, filter (bw/warm/vivid), text. value: parameter for action (e.g. '0-10', 'Made by Ahmad').")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("action", JSONObject().apply { put("type", "STRING"); put("description", "trim, aspect_9_16, filter, text") })
+                    put("value", JSONObject().apply { put("type", "STRING"); put("description", "Value for action") })
+                })
+                put("required", JSONArray().put("action").put("value"))
+            })
+        })
+        d.put(JSONObject().apply {
+            put("name", "generate_image_studio")
+            put("description", "Open Image Creation section, auto-type the prompt, and auto-generate an image via Pollinations. aspect_ratio: '1:1', '16:9', '9:16', '4:5'.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("prompt", JSONObject().apply { put("type", "STRING"); put("description", "Image prompt (translate to English)") })
+                    put("aspect_ratio", JSONObject().apply { put("type", "STRING"); put("description", "1:1, 16:9, 9:16, or 4:5") })
+                })
+                put("required", JSONArray().put("prompt"))
+            })
+        })
+        d.put(JSONObject().apply {
+            put("name", "make_ai_game_move")
+            put("description", "When user plays Tic-Tac-Toe or a game via voice, call this to update the live visual board with Aura's counter-move. position: 1-9 for Tic-Tac-Toe.")
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply {
+                    put("game", JSONObject().apply { put("type", "STRING"); put("description", "Game name, e.g. Tic-Tac-Toe") })
+                    put("position", JSONObject().apply { put("type", "INTEGER"); put("description", "Board position 1-9") })
+                })
+                put("required", JSONArray().put("game").put("position"))
+            })
+        })
         d.put(JSONObject().apply {
             put("name", "search_youtube")
             put("description", "Search YouTube for a query string.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("query", JSONObject().apply { put("type", "STRING"); put("description", "Search query") })
-                })
+                put("properties", JSONObject().apply { put("query", JSONObject().apply { put("type", "STRING"); put("description", "Search query") }) })
                 put("required", JSONArray().put("query"))
             })
         })
@@ -394,9 +442,7 @@ class VoiceAssistantService : Service() {
             put("description", "Taps YouTube search result by position 1 or 2.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("position", JSONObject().apply { put("type", "INTEGER"); put("description", "1 or 2") })
-                })
+                put("properties", JSONObject().apply { put("position", JSONObject().apply { put("type", "INTEGER"); put("description", "1 or 2") }) })
                 put("required", JSONArray().put("position"))
             })
         })
@@ -430,9 +476,7 @@ class VoiceAssistantService : Service() {
             put("description", "Turns the camera flashlight on or off.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("state", JSONObject().apply { put("type", "BOOLEAN"); put("description", "true or false") })
-                })
+                put("properties", JSONObject().apply { put("state", JSONObject().apply { put("type", "BOOLEAN"); put("description", "true or false") }) })
                 put("required", JSONArray().put("state"))
             })
         })
@@ -441,9 +485,7 @@ class VoiceAssistantService : Service() {
             put("description", "Adjusts media volume up or down.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("direction", JSONObject().apply { put("type", "STRING"); put("description", "up or down") })
-                })
+                put("properties", JSONObject().apply { put("direction", JSONObject().apply { put("type", "STRING"); put("description", "up or down") }) })
                 put("required", JSONArray().put("direction"))
             })
         })
@@ -457,9 +499,7 @@ class VoiceAssistantService : Service() {
             put("description", "Navigate UI. action: home, back.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("action", JSONObject().apply { put("type", "STRING"); put("description", "home or back") })
-                })
+                put("properties", JSONObject().apply { put("action", JSONObject().apply { put("type", "STRING"); put("description", "home or back") }) })
                 put("required", JSONArray().put("action"))
             })
         })
@@ -468,9 +508,7 @@ class VoiceAssistantService : Service() {
             put("description", "Finds a visible text and clicks it.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("target_text", JSONObject().apply { put("type", "STRING"); put("description", "The text to click") })
-                })
+                put("properties", JSONObject().apply { put("target_text", JSONObject().apply { put("type", "STRING"); put("description", "Text to click") }) })
                 put("required", JSONArray().put("target_text"))
             })
         })
@@ -484,9 +522,7 @@ class VoiceAssistantService : Service() {
             put("description", "Controls media playback.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("command", JSONObject().apply { put("type", "STRING"); put("description", "play, pause, next, previous") })
-                })
+                put("properties", JSONObject().apply { put("command", JSONObject().apply { put("type", "STRING"); put("description", "play, pause, next, previous") }) })
                 put("required", JSONArray().put("command"))
             })
         })
@@ -495,9 +531,7 @@ class VoiceAssistantService : Service() {
             put("description", "Opens a Google web search.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("query", JSONObject().apply { put("type", "STRING"); put("description", "The search query") })
-                })
+                put("properties", JSONObject().apply { put("query", JSONObject().apply { put("type", "STRING"); put("description", "The search query") }) })
                 put("required", JSONArray().put("query"))
             })
         })
@@ -506,9 +540,7 @@ class VoiceAssistantService : Service() {
             put("description", "Opens Google Maps navigation.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("destination", JSONObject().apply { put("type", "STRING"); put("description", "The destination") })
-                })
+                put("properties", JSONObject().apply { put("destination", JSONObject().apply { put("type", "STRING"); put("description", "Destination") }) })
                 put("required", JSONArray().put("destination"))
             })
         })
@@ -517,9 +549,7 @@ class VoiceAssistantService : Service() {
             put("description", "Opens quick settings panel.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("panel_type", JSONObject().apply { put("type", "STRING"); put("description", "wifi, volume, bluetooth, settings") })
-                })
+                put("properties", JSONObject().apply { put("panel_type", JSONObject().apply { put("type", "STRING"); put("description", "wifi, volume, bluetooth, settings") }) })
                 put("required", JSONArray().put("panel_type"))
             })
         })
@@ -528,9 +558,7 @@ class VoiceAssistantService : Service() {
             put("description", "Multi-step UI-tree automation.")
             put("parameters", JSONObject().apply {
                 put("type", "OBJECT")
-                put("properties", JSONObject().apply {
-                    put("goal", JSONObject().apply { put("type", "STRING"); put("description", "Natural language goal") })
-                })
+                put("properties", JSONObject().apply { put("goal", JSONObject().apply { put("type", "STRING"); put("description", "Natural language goal") }) })
                 put("required", JSONArray().put("goal"))
             })
         })
@@ -561,6 +589,10 @@ class VoiceAssistantService : Service() {
                                 if (mimeType.startsWith("audio/")) {
                                     playAudioChunk(inlineData.getString("data"))
                                 }
+                            }
+                            if (part.has("text")) {
+                                val t = part.optString("text", "")
+                                if (t.isNotBlank()) conversationTranscript.append("Aura: ").append(t).append("\n")
                             }
                         }
                     }
@@ -607,7 +639,10 @@ class VoiceAssistantService : Service() {
         sendSpeakExact(greeting)
     }
 
-    private fun pickRandom(list: List<String>): String = list[Random.nextInt(list.size)]
+    private fun pickRandom(list: List<String>): String {
+        val rnd = Random(System.currentTimeMillis())
+        return list[rnd.nextInt(list.size)]
+    }
 
     private fun sendSpeakExact(sentence: String) {
         val msg = JSONObject().apply {
@@ -652,17 +687,12 @@ class VoiceAssistantService : Service() {
         sendSocketMessage(msg.toString())
     }
 
-    private fun sendGameOpenedChallenge(gameName: String) { sendSpeakExact(pickGameChallenge(gameName)) }
-
     private fun pickGameChallenge(gameName: String): String = when (gameName.lowercase()) {
-        "chess" -> pickRandom(listOf("Chess khelte hain Ahmad! Bataiye e2 se e4 karein ya koi aur move?", "Wah Chess! Chal mein dekhti hoon aap kitna dimagh lagate hain."))
-        "xo", "tic-tac-toe" -> pickRandom(listOf("O X khelte hain! Chalo pehli move aap ki.", "Tic-Tac-Toe? Asaan hai, par hara ke dikhao!"))
+        "tic-tac-toe", "xo" -> pickRandom(listOf("O X khelte hain! Chalo pehli move aap ki.", "Tic-Tac-Toe? Asaan hai, par hara ke dikhao!"))
         "rock paper scissors" -> pickRandom(listOf("Rock Paper Scissors! Best of 5, chalo shuru karein.", "Hath batao Ahmad—Rock, Paper ya Scissors?"))
-        "number guessing 1-50" -> pickRandom(listOf("Number guess karo—1 se 50. Batao pehla andaza.", "Main soch rahi hoon, aap guess karo!"))
+        "number guess 1-50" -> pickRandom(listOf("Number guess karo—1 se 50. Batao pehla andaza.", "Main soch rahi hoon, aap guess karo!"))
         else -> pickRandom(listOf("Chalo $gameName khelte hain Ahmad!", "$gameName shuru karein! Batao pehla move."))
     }
-
-    // ==================== WhatsApp Teasing Pools ====================
 
     private fun pickWhatsAppTease(chatName: String): String {
         val femaleNames = listOf("ayesha", "sana", "hina", "madiha", "fatima", "zainab", "sara", "maryam", "iqra", "amna", "alina", "maham", "noor")
@@ -701,6 +731,23 @@ class VoiceAssistantService : Service() {
         "Do dost: 'Yaar mobile charge nahi ho raha.' Doosra: 'Bhai charger ulta laga do, naseeb ulta hi chal raha hai tera.'",
         "Ahmad, chai aur coding—dono tabhi achi lagti hain jab raat ho aur kal deadline ho!"
     ))
+
+    // ==================== Vision Frame Streaming ====================
+
+    private fun sendVisionFrame(base64Jpeg: String) {
+        if (!isSocketConnected) return
+        try {
+            val msg = JSONObject().apply {
+                put("realtimeInput", JSONObject().apply {
+                    put("mediaChunks", JSONArray().put(JSONObject().apply {
+                        put("mimeType", "image/jpeg")
+                        put("data", base64Jpeg)
+                    }))
+                })
+            }
+            sendSocketMessage(msg.toString())
+        } catch (_: Exception) {}
+    }
 
     // ==================== Mic Streaming ====================
 
@@ -775,9 +822,7 @@ class VoiceAssistantService : Service() {
             "open_app" -> openApp(args.optString("app_name", ""))
             "open_aura_section" -> openAuraSection(args.optString("section", ""))
             "send_whatsapp_message" -> sendWhatsAppMessage(
-                args.optString("app_type", "whatsapp"),
-                args.optString("chat_name", ""),
-                args.optString("message_text", "")
+                args.optString("app_type", "whatsapp"), args.optString("chat_name", ""), args.optString("message_text", "")
             )
             "type_text_on_screen" -> typeTextOnScreen(args.optString("text", ""))
             "update_website" -> updateWebsite(args.optString("instructions", ""), args.optBoolean("use_screen_inspiration", false))
@@ -788,6 +833,9 @@ class VoiceAssistantService : Service() {
             "save_dictated_note" -> saveDictatedNote(args.optString("text", ""))
             "add_reminder" -> addReminder(args.optString("title", ""), args.optString("time_text", ""))
             "trigger_fake_call" -> triggerFakeCall(args.optInt("delay_seconds", 3))
+            "edit_uploaded_video" -> editUploadedVideo(args.optString("action", ""), args.optString("value", ""))
+            "generate_image_studio" -> generateImageStudio(args.optString("prompt", ""), args.optString("aspect_ratio", "1:1"))
+            "make_ai_game_move" -> makeAiGameMove(args.optString("game", ""), args.optInt("position", 5))
             "search_youtube" -> searchYouTube(args.optString("query", ""))
             "tap_video_result" -> tapVideoResult(args.optInt("position", 1))
             "set_alarm" -> setAlarm(args.optInt("hour", -1), args.optInt("minute", -1), args.optString("message", "Alarm"))
@@ -813,8 +861,6 @@ class VoiceAssistantService : Service() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             }
             startActivity(intent)
-            val encoded = section.replace("'", "\\'")
-            // Push JS callback to switch section after MainActivity resumes
             val openSectionIntent = Intent("com.aura.assistant.OPEN_SECTION").apply {
                 setPackage(packageName)
                 putExtra("section", section)
@@ -823,8 +869,6 @@ class VoiceAssistantService : Service() {
             return "section_opened:$section"
         } catch (e: Exception) { return "error:${e.message}" }
     }
-
-    // ==================== Continuous Auto-Scroll ====================
 
     private fun startContinuousScroll(): String {
         isContinuousScrolling = true
@@ -843,8 +887,6 @@ class VoiceAssistantService : Service() {
         isContinuousScrolling = false
         return "continuous_scroll_stopped"
     }
-
-    // ==================== Notes / Reminders / Fake Call ====================
 
     private fun startNoteDictation(): String {
         sendSpeakExact("Pen-copy utha li hai Ahmad, likhwao!")
@@ -876,7 +918,8 @@ class VoiceAssistantService : Service() {
 
     private fun triggerFakeCall(delaySeconds: Int): String {
         val delayMs = (delaySeconds.coerceIn(0, 60)) * 1000L
-        val callerName = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE).getString("fake_caller_name", "Urgent Client") ?: "Urgent Client"
+        val callerName = getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+            .getString("fake_caller_name", "Urgent Client") ?: "Urgent Client"
         serviceScope.launch {
             delay(delayMs)
             val i = Intent(ACTION_SHOW_FAKE_CALL).apply {
@@ -892,6 +935,52 @@ class VoiceAssistantService : Service() {
             } catch (_: Exception) {}
         }
         return "fake_call_scheduled"
+    }
+
+    private fun editUploadedVideo(action: String, value: String): String {
+        try {
+            // Forward command to MainActivity JS (where Media3 Transformer UI lives)
+            val intent = Intent("com.aura.assistant.VIDEO_EDIT_CMD").apply {
+                setPackage(packageName)
+                putExtra("action", action)
+                putExtra("value", value)
+            }
+            sendBroadcast(intent)
+            return "video_edit_sent:$action"
+        } catch (e: Exception) { return "error:${e.message}" }
+    }
+
+    private fun generateImageStudio(prompt: String, aspectRatio: String): String {
+        try {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            }
+            startActivity(intent)
+            val sectionIntent = Intent("com.aura.assistant.OPEN_SECTION").apply {
+                setPackage(packageName)
+                putExtra("section", "image")
+            }
+            sendBroadcast(sectionIntent)
+            val promptIntent = Intent("com.aura.assistant.IMAGE_GEN_CMD").apply {
+                setPackage(packageName)
+                putExtra("prompt", prompt)
+                putExtra("aspect", aspectRatio)
+            }
+            sendBroadcast(promptIntent)
+            return "image_studio_started"
+        } catch (e: Exception) { return "error:${e.message}" }
+    }
+
+    private fun makeAiGameMove(game: String, position: Int): String {
+        try {
+            val intent = Intent("com.aura.assistant.AI_GAME_MOVE").apply {
+                setPackage(packageName)
+                putExtra("game", game)
+                putExtra("position", position)
+            }
+            sendBroadcast(intent)
+            return "ai_move_sent:$position"
+        } catch (e: Exception) { return "error:${e.message}" }
     }
 
     // ==================== Existing Tool Implementations ====================
@@ -940,29 +1029,24 @@ class VoiceAssistantService : Service() {
         val brainKey = prefs.getString("brain_api_key", "") ?: ""
         val backupKey = prefs.getString("backup_api_key", "") ?: ""
         if (brainKey.isBlank() && backupKey.isBlank()) return null
-        val models = BRAIN_MODELS
         val keys = mutableListOf<String>()
         if (brainKey.isNotBlank()) keys.add(brainKey)
         if (backupKey.isNotBlank()) keys.add(backupKey)
-
         val existingSection = if (currentHtml.isBlank()) "MODE: CREATE NEW WEBSITE.\n(No existing website yet.)"
-        else "MODE: SURGICAL EDIT MODE.\nSURGICAL EDIT MODE: Preserve 100% of the existing layout, color palette, sections, and content. Apply ONLY the user's exact requested modification.\nCurrent HTML:\n```html\n$currentHtml\n```"
-
+        else "MODE: SURGICAL EDIT MODE.\nPreserve 100% of the existing layout, color palette, sections, and content. Apply ONLY the user's exact requested modification.\nCurrent HTML:\n```html\n$currentHtml\n```"
         val prompt = """
 You are Aura's Website Builder Brain. Generate a complete, award-winning, ultra-modern, luxury agency-level, mobile-first, single-file HTML website using Tailwind CSS via CDN.
 Instructions: $instructions
 $existingSection
 ${if (screenshotJpegBase64 != null) "Reference screenshot attached — replicate its visual style." else ""}
-DESIGN QUALITY BAR: Ultra-modern, luxury, glassmorphism, refined typography, balanced spacing, tasteful gradients, mobile-first.
 STRICT RULES:
 1. NO EMOJIS ANYWHERE. Use clean inline SVG icons only.
 2. Single self-contained HTML with Tailwind CDN.
 3. Keep fast (< 30KB).
 4. Return ONLY raw HTML starting with `<!DOCTYPE html>` and ending with `</html>`.
 """.trimIndent()
-
         for (key in keys) {
-            for (model in models) {
+            for (model in BRAIN_MODELS) {
                 val html = callBrainForHtml(key, model, prompt, screenshotJpegBase64)
                 if (html != null && html.contains("<html", ignoreCase = true)) return html
             }
@@ -1031,7 +1115,6 @@ STRICT RULES:
                 AuraAccessibilityService.tapFirstChatBelowChatsHeading()
                 delay(1000)
                 AuraAccessibilityService.pasteIntoBottomMessageBox(messageText)
-                // After typing, send teasing confirmation
                 val tease = pickWhatsAppTease(chatName)
                 sendSpeakExact(tease)
             } catch (e: Exception) { e.printStackTrace() }
@@ -1165,38 +1248,33 @@ STRICT RULES:
         } catch (e: Exception) { "error:${e.message}" }
     }
 
-    private fun openAuraApp(): String {
-        return try {
-            val intent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-            }
-            startActivity(intent)
-            "aura_opened"
-        } catch (e: Exception) { "error:${e.message}" }
-    }
+    private fun openAuraApp(): String = try {
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        })
+        "aura_opened"
+    } catch (e: Exception) { "error:${e.message}" }
 
     private fun openDialer(): String = try {
         startActivity(Intent(Intent.ACTION_DIAL).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
         "dialer_opened"
     } catch (e: Exception) { "error:${e.message}" }
 
-    private fun openWhatsAppCopy(): String {
-        return try {
-            val userManager = getSystemService(Context.USER_SERVICE) as UserManager
-            val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
-            val mainUser = android.os.Process.myUserHandle()
-            for (profile in userManager.userProfiles) {
-                if (profile == mainUser) continue
-                val activities = launcherApps.getActivityList("com.whatsapp", profile)
-                if (activities.isNotEmpty()) {
-                    val component = android.content.ComponentName(activities[0].applicationInfo.packageName, activities[0].name)
-                    launcherApps.startMainActivity(component, profile, null, null)
-                    return "whatsapp_copy_opened"
-                }
+    private fun openWhatsAppCopy(): String = try {
+        val userManager = getSystemService(Context.USER_SERVICE) as UserManager
+        val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+        val mainUser = android.os.Process.myUserHandle()
+        for (profile in userManager.userProfiles) {
+            if (profile == mainUser) continue
+            val activities = launcherApps.getActivityList("com.whatsapp", profile)
+            if (activities.isNotEmpty()) {
+                val component = android.content.ComponentName(activities[0].applicationInfo.packageName, activities[0].name)
+                launcherApps.startMainActivity(component, profile, null, null)
+                return "whatsapp_copy_opened"
             }
-            "whatsapp_copy_not_found"
-        } catch (e: Exception) { "error:${e.message}" }
-    }
+        }
+        "whatsapp_copy_not_found"
+    } catch (e: Exception) { "error:${e.message}" }
 
     private fun searchYouTube(query: String): String {
         val trimmed = query.trim()
@@ -1258,24 +1336,20 @@ STRICT RULES:
         } catch (e: Exception) { "error:${e.message}" }
     }
 
-    private fun toggleFlashlight(state: Boolean): String {
-        return try {
-            val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
-                val characteristics = cameraManager.getCameraCharacteristics(id)
-                characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            } ?: return "no_flash"
-            cameraManager.setTorchMode(cameraId, state)
-            if (state) "flash_on" else "flash_off"
-        } catch (e: Exception) { "error:${e.message}" }
-    }
+    private fun toggleFlashlight(state: Boolean): String = try {
+        val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+            val characteristics = cameraManager.getCameraCharacteristics(id)
+            characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: return "no_flash"
+        cameraManager.setTorchMode(cameraId, state)
+        if (state) "flash_on" else "flash_off"
+    } catch (e: Exception) { "error:${e.message}" }
 
-    private fun adjustVolume(direction: String): String {
-        return try {
-            val adjust = when (direction.lowercase().trim()) { "up" -> AudioManager.ADJUST_RAISE; "down" -> AudioManager.ADJUST_LOWER; else -> return "invalid_direction" }
-            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, adjust, AudioManager.FLAG_SHOW_UI)
-            if (direction == "up") "volume_up" else "volume_down"
-        } catch (e: Exception) { "error:${e.message}" }
-    }
+    private fun adjustVolume(direction: String): String = try {
+        val adjust = when (direction.lowercase().trim()) { "up" -> AudioManager.ADJUST_RAISE; "down" -> AudioManager.ADJUST_LOWER; else -> return "invalid_direction" }
+        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, adjust, AudioManager.FLAG_SHOW_UI)
+        if (direction == "up") "volume_up" else "volume_down"
+    } catch (e: Exception) { "error:${e.message}" }
 
     private fun getBatteryLevel(): String = try {
         val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
@@ -1311,19 +1385,17 @@ STRICT RULES:
         return if (text.isBlank()) "screen_empty" else text
     }
 
-    private fun mediaControl(command: String): String {
-        return try {
-            val keyCode = when (command.lowercase().trim()) {
-                "play", "pause", "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-                "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
-                "previous", "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
-                else -> return "invalid_command"
-            }
-            audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-            audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-            "media_$command"
-        } catch (e: Exception) { "error:${e.message}" }
-    }
+    private fun mediaControl(command: String): String = try {
+        val keyCode = when (command.lowercase().trim()) {
+            "play", "pause", "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous", "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            else -> return "invalid_command"
+        }
+        audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        "media_$command"
+    } catch (e: Exception) { "error:${e.message}" }
 
     private fun searchGoogle(query: String): String {
         val trimmed = query.trim()
@@ -1350,17 +1422,15 @@ STRICT RULES:
         }
     }
 
-    private fun openSettingPanel(panelType: String): String {
-        return try {
-            val intent = when (panelType.lowercase().trim()) {
-                "wifi", "internet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_WIFI_SETTINGS)
-                "volume" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_VOLUME) else Intent(Settings.ACTION_SOUND_SETTINGS)
-                "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                else -> Intent(Settings.ACTION_SETTINGS)
-            }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            startActivity(intent); "panel_${panelType}_opened"
-        } catch (e: Exception) { "error:${e.message}" }
-    }
+    private fun openSettingPanel(panelType: String): String = try {
+        val intent = when (panelType.lowercase().trim()) {
+            "wifi", "internet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_WIFI_SETTINGS)
+            "volume" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_VOLUME) else Intent(Settings.ACTION_SOUND_SETTINGS)
+            "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            else -> Intent(Settings.ACTION_SETTINGS)
+        }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        startActivity(intent); "panel_${panelType}_opened"
+    } catch (e: Exception) { "error:${e.message}" }
 
     // ==================== Notification ====================
 
@@ -1378,14 +1448,10 @@ STRICT RULES:
         val openIntent = Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP }
         val openPending = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-        val muteMicIntent = Intent(this, VoiceAssistantService::class.java).apply {
-            action = if (isMicMuted) ACTION_UNMUTE_MIC else ACTION_MUTE_MIC
-        }
+        val muteMicIntent = Intent(this, VoiceAssistantService::class.java).apply { action = if (isMicMuted) ACTION_UNMUTE_MIC else ACTION_MUTE_MIC }
         val muteMicPending = PendingIntent.getService(this, 1, muteMicIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-        val muteSpkIntent = Intent(this, VoiceAssistantService::class.java).apply {
-            action = if (isSpeakerMuted) ACTION_UNMUTE_SPEAKER else ACTION_MUTE_SPEAKER
-        }
+        val muteSpkIntent = Intent(this, VoiceAssistantService::class.java).apply { action = if (isSpeakerMuted) ACTION_UNMUTE_SPEAKER else ACTION_MUTE_SPEAKER }
         val muteSpkPending = PendingIntent.getService(this, 2, muteSpkIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
         val stopIntent = Intent(this, VoiceAssistantService::class.java).apply { action = ACTION_STOP }
