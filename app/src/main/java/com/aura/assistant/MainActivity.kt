@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.Ringtone
 import android.media.RingtoneManager
@@ -217,8 +218,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ==================== Broadcast helpers ====================
-
     private fun pushLogToUi(msg: String) {
         val escaped = msg.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ")
         webView.post { webView.evaluateJavascript("window.__auraAppendLog && window.__auraAppendLog('$escaped');", null) }
@@ -228,8 +227,6 @@ class MainActivity : AppCompatActivity() {
         val jsonEncoded = JSONObject.quote(html)
         webView.post { webView.evaluateJavascript("window.__auraPushWebsite && window.__auraPushWebsite($jsonEncoded);", null) }
     }
-
-    // ==================== Fake / Urgent Call ====================
 
     private fun showFakeCallScreen(callerName: String) {
         try {
@@ -258,8 +255,6 @@ class MainActivity : AppCompatActivity() {
         urgentRunnable = null
     }
 
-    // ==================== CameraX Live Vision ====================
-
     private fun toggleWebcam() {
         if (webcamOn) stopWebcam() else startWebcam()
     }
@@ -285,11 +280,11 @@ class MainActivity : AppCompatActivity() {
                         .build()
 
                     preview.setSurfaceProvider { surfaceRequest ->
-                        // Tiny preview is rendered via native hidden surface; UI shows small box label.
-                        surfaceRequest.provideSurface(
-                            android.view.Surface(surfaceRequest.resolution.let { android.graphics.SurfaceTexture(0) }),
-                            ContextCompat.getMainExecutor(this)
-                        ) { }
+                        try {
+                            val surfaceTexture = android.graphics.SurfaceTexture(0)
+                            val surface = android.view.Surface(surfaceTexture)
+                            surfaceRequest.provideSurface(surface, ContextCompat.getMainExecutor(this)) { }
+                        } catch (_: Exception) {}
                     }
 
                     analysis.setAnalyzer(analysisExecutor!!) { imageProxy ->
@@ -361,8 +356,6 @@ class MainActivity : AppCompatActivity() {
         sendBroadcast(intent)
     }
 
-    // ==================== Lifecycle ====================
-
     override fun onDestroy() {
         try { ringtone?.stop() } catch (_: Exception) {}
         try { cancelUrgentCall() } catch (_: Exception) {}
@@ -403,8 +396,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class AndroidBridge {
-
-        // ==================== Keys ====================
 
         @JavascriptInterface
         fun save_key(keyType: String, value: String) {
@@ -452,7 +443,12 @@ class MainActivity : AppCompatActivity() {
             getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
                 .getString("urgent_script", "Hello Ahmad! Jaldi bahar aao, yahan urgent kaam aa gaya hai!") ?: "Hello Ahmad! Jaldi bahar aao, yahan urgent kaam aa gaya hai!"
 
-        // ==================== Website Storage ====================
+        @JavascriptInterface
+        fun set_floating_bubble_enabled(enabled: Boolean) {
+            getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("floating_bubble_enabled", enabled).apply()
+            AuraAccessibilityService.refreshFloatingBubble()
+        }
 
         @JavascriptInterface
         fun load_website_html(): String =
@@ -487,8 +483,6 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) { "error:${e.message}" }
         }
-
-        // ==================== Assistant Control ====================
 
         @JavascriptInterface
         fun start_assistant(apiKey: String): String {
@@ -530,8 +524,6 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun is_assistant_running(): Boolean = VoiceAssistantService.isRunning
 
-        // ==================== Webcam ====================
-
         @JavascriptInterface
         fun toggle_webcam(): String {
             toggleWebcam()
@@ -545,8 +537,6 @@ class MainActivity : AppCompatActivity() {
             return "flipped"
         }
 
-        // ==================== Test Tap ====================
-
         @JavascriptInterface
         fun testTap(): String {
             if (!AuraAccessibilityService.isRunning()) {
@@ -559,8 +549,6 @@ class MainActivity : AppCompatActivity() {
             }, 1000)
             return "test_tap_scheduled"
         }
-
-        // ==================== Games ====================
 
         @JavascriptInterface
         fun game_opened(gameName: String) {
@@ -578,8 +566,6 @@ class MainActivity : AppCompatActivity() {
                 webView.evaluateJavascript("window.__auraOpenGameByVoice && window.__auraOpenGameByVoice('$escaped');", null)
             }
         }
-
-        // ==================== Notes / Reminders ====================
 
         @JavascriptInterface
         fun list_notes(): String =
@@ -654,8 +640,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // ==================== History ====================
-
         @JavascriptInterface
         fun list_history(): String =
             getSharedPreferences("AuraHistory", Context.MODE_PRIVATE)
@@ -712,8 +696,6 @@ class MainActivity : AppCompatActivity() {
             return "resuming"
         }
 
-        // ==================== Fake / Urgent Call ====================
-
         @JavascriptInterface
         fun trigger_fake_call_now() {
             showFakeCallScreen(get_caller_name())
@@ -743,15 +725,13 @@ class MainActivity : AppCompatActivity() {
             try { ringtone?.stop() } catch (_: Exception) {}
         }
 
-        // ==================== Image Creation ====================
-
         @JavascriptInterface
         fun pick_images_from_gallery() {
             imagePickerCallback = { uris ->
                 val dataUrls = mutableListOf<String>()
                 for (uri in uris) {
                     try {
-                        val bmp = contentResolver.openInputStream(uri)?.use { Bitmap.decodeStream(it) }
+                        val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
                         if (bmp != null) {
                             val scaled = Bitmap.createScaledBitmap(bmp, 256, (bmp.height * 256f / bmp.width).toInt(), true)
                             val baos = ByteArrayOutputStream()
@@ -811,8 +791,6 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "error:${e.message}" }
         }
 
-        // ==================== Video Studio ====================
-
         @JavascriptInterface
         fun pickVideoFromGallery() {
             videoPickerCallback = { uri ->
@@ -846,8 +824,6 @@ class MainActivity : AppCompatActivity() {
                 } else "failed"
             } catch (e: Exception) { "error:${e.message}" }
         }
-
-        // ==================== Permissions ====================
 
         @JavascriptInterface
         fun has_overlay_permission(): Boolean = Settings.canDrawOverlays(this@MainActivity)
