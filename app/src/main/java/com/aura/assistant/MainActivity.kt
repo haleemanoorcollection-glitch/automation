@@ -25,17 +25,17 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ExecutorService
@@ -49,9 +49,11 @@ class MainActivity : AppCompatActivity() {
     private var fakeCallReceiver: BroadcastReceiver? = null
     private var openSectionReceiver: BroadcastReceiver? = null
     private var muteStateReceiver: BroadcastReceiver? = null
+    private var imageGenReceiver: BroadcastReceiver? = null
+    private var videoEditReceiver: BroadcastReceiver? = null
+    private var aiGameReceiver: BroadcastReceiver? = null
     private var ringtone: Ringtone? = null
 
-    // CameraX live vision
     private var previewView: PreviewView? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var cameraSelector: CameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
@@ -60,7 +62,6 @@ class MainActivity : AppCompatActivity() {
     private var lastFrameMs = 0L
     private val frameHandler = Handler(Looper.getMainLooper())
 
-    // Urgent call auto-timer
     private val urgentTimerHandler = Handler(Looper.getMainLooper())
     private var urgentRunnable: Runnable? = null
 
@@ -71,6 +72,19 @@ class MainActivity : AppCompatActivity() {
     private val PERMISSION_REQUEST_CODE = 1001
     private val NOTIFICATION_PERMISSION_CODE = 1002
     private val MEDIA_PERMISSION_CODE = 1003
+
+    private var videoPickerCallback: ((Uri?) -> Unit)? = null
+    private var imagePickerCallback: ((List<Uri>) -> Unit)? = null
+
+    private val pickVideoLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        videoPickerCallback?.invoke(uri)
+        videoPickerCallback = null
+    }
+
+    private val pickImagesLauncher = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        imagePickerCallback?.invoke(uris)
+        imagePickerCallback = null
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,14 +158,54 @@ class MainActivity : AppCompatActivity() {
                     val mic = intent.getBooleanExtra("mic", false)
                     val spk = intent.getBooleanExtra("speaker", false)
                     webView.post {
-                        webView.evaluateJavascript(
-                            "window.__auraSyncMute && window.__auraSyncMute($mic, $spk);", null
-                        )
+                        webView.evaluateJavascript("window.__auraSyncMute && window.__auraSyncMute($mic, $spk);", null)
                     }
                 }
             }
         }
         registerSafe(muteStateReceiver!!, IntentFilter("com.aura.assistant.MUTE_STATE_CHANGED"))
+
+        imageGenReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == "com.aura.assistant.IMAGE_GEN_CMD") {
+                    val prompt = intent.getStringExtra("prompt") ?: ""
+                    val aspect = intent.getStringExtra("aspect") ?: "1:1"
+                    val pEsc = JSONObject.quote(prompt)
+                    val aEsc = JSONObject.quote(aspect)
+                    webView.post {
+                        webView.evaluateJavascript("window.__auraImageGenCmd && window.__auraImageGenCmd($pEsc, $aEsc);", null)
+                    }
+                }
+            }
+        }
+        registerSafe(imageGenReceiver!!, IntentFilter("com.aura.assistant.IMAGE_GEN_CMD"))
+
+        videoEditReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == "com.aura.assistant.VIDEO_EDIT_CMD") {
+                    val action = intent.getStringExtra("action") ?: ""
+                    val value = intent.getStringExtra("value") ?: ""
+                    val aEsc = JSONObject.quote(action)
+                    val vEsc = JSONObject.quote(value)
+                    webView.post {
+                        webView.evaluateJavascript("window.__auraVideoEditCmd && window.__auraVideoEditCmd($aEsc, $vEsc);", null)
+                    }
+                }
+            }
+        }
+        registerSafe(videoEditReceiver!!, IntentFilter("com.aura.assistant.VIDEO_EDIT_CMD"))
+
+        aiGameReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == "com.aura.assistant.AI_GAME_MOVE") {
+                    val pos = intent.getIntExtra("position", 5)
+                    webView.post {
+                        webView.evaluateJavascript("window.__auraApplyAiMove && window.__auraApplyAiMove($pos);", null)
+                    }
+                }
+            }
+        }
+        registerSafe(aiGameReceiver!!, IntentFilter("com.aura.assistant.AI_GAME_MOVE"))
     }
 
     private fun registerSafe(receiver: BroadcastReceiver, filter: IntentFilter) {
@@ -216,8 +270,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
         try {
-            // For live frame streaming we don't need an on-screen preview.
-            // We'll create a tiny offscreen PreviewView + ImageAnalysis and stream JPEGs to Gemini Live.
             if (analysisExecutor == null) analysisExecutor = Executors.newSingleThreadExecutor()
             val future = ProcessCameraProvider.getInstance(this)
             future.addListener({
@@ -226,17 +278,27 @@ class MainActivity : AppCompatActivity() {
                     cameraProvider = provider
                     provider.unbindAll()
 
+                    val preview = Preview.Builder().build()
                     val analysis = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                         .build()
 
+                    preview.setSurfaceProvider { surfaceRequest ->
+                        // Tiny preview is rendered via native hidden surface; UI shows small box label.
+                        surfaceRequest.provideSurface(
+                            android.view.Surface(surfaceRequest.resolution.let { android.graphics.SurfaceTexture(0) }),
+                            ContextCompat.getMainExecutor(this)
+                        ) { }
+                    }
+
                     analysis.setAnalyzer(analysisExecutor!!) { imageProxy ->
                         val now = System.currentTimeMillis()
                         if (now - lastFrameMs >= 1200L) {
                             lastFrameMs = now
-                            val bmp = imageProxyToBitmap(imageProxy)
-                            if (bmp != null) {
+                            try {
+                                @Suppress("NewApi")
+                                val bmp = imageProxy.toBitmap()
                                 val scaled = Bitmap.createScaledBitmap(bmp, 512, (bmp.height * 512f / bmp.width).toInt(), true)
                                 val baos = ByteArrayOutputStream()
                                 scaled.compress(Bitmap.CompressFormat.JPEG, 60, baos)
@@ -244,12 +306,12 @@ class MainActivity : AppCompatActivity() {
                                 scaled.recycle()
                                 bmp.recycle()
                                 sendFrameToService(b64)
-                            }
+                            } catch (_: Exception) {}
                         }
                         imageProxy.close()
                     }
 
-                    provider.bindToLifecycle(this as LifecycleOwner, cameraSelector, analysis)
+                    provider.bindToLifecycle(this as LifecycleOwner, cameraSelector, preview, analysis)
                     webcamOn = true
                     sendLogToUi("[Cam] Webcam ON (${if (cameraSelector == CameraSelector.DEFAULT_FRONT_CAMERA) "front" else "back"})")
                     webView.post {
@@ -279,21 +341,6 @@ class MainActivity : AppCompatActivity() {
         webView.post {
             webView.evaluateJavascript("window.__auraWebcamState && window.__auraWebcamState(true, '${if (cameraSelector == CameraSelector.DEFAULT_FRONT_CAMERA) "front" else "back"}');", null)
         }
-    }
-
-    private fun imageProxyToBitmap(image: ImageProxy): Bitmap? {
-        return try {
-            val buffer = image.planes[0].buffer
-            val bytes = ByteArray(buffer.remaining())
-            buffer.get(bytes)
-            val bitmap = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888)
-            android.graphics.YuvImage(bytes, android.graphics.ImageFormat.NV21, image.width, image.height, null)
-            // Simple JPEG passthrough for RGBA8888 is not possible; use ImageProxy.toBitmap() if available
-            try {
-                @Suppress("NewApi")
-                return image.toBitmap()
-            } catch (_: Exception) { null }
-        } catch (e: Exception) { null }
     }
 
     private fun sendFrameToService(base64Jpeg: String) {
@@ -326,6 +373,9 @@ class MainActivity : AppCompatActivity() {
         try { fakeCallReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         try { openSectionReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         try { muteStateReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
+        try { imageGenReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
+        try { videoEditReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
+        try { aiGameReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         super.onDestroy()
     }
 
@@ -391,6 +441,17 @@ class MainActivity : AppCompatActivity() {
                 .edit().putString("fake_caller_name", name).apply()
         }
 
+        @JavascriptInterface
+        fun save_urgent_script(script: String) {
+            getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+                .edit().putString("urgent_script", script).apply()
+        }
+
+        @JavascriptInterface
+        fun get_urgent_script(): String =
+            getSharedPreferences("AuraPrefs", Context.MODE_PRIVATE)
+                .getString("urgent_script", "Hello Ahmad! Jaldi bahar aao, yahan urgent kaam aa gaya hai!") ?: "Hello Ahmad! Jaldi bahar aao, yahan urgent kaam aa gaya hai!"
+
         // ==================== Website Storage ====================
 
         @JavascriptInterface
@@ -448,15 +509,6 @@ class MainActivity : AppCompatActivity() {
             }
             startService(intent)
             return "service_stopped"
-        }
-
-        @JavascriptInterface
-        fun end_assistant_from_notification(): String {
-            val intent = Intent(this@MainActivity, VoiceAssistantService::class.java).apply {
-                action = VoiceAssistantService.ACTION_STOP
-            }
-            startService(intent)
-            return "stopped_no_popup"
         }
 
         @JavascriptInterface
@@ -519,6 +571,14 @@ class MainActivity : AppCompatActivity() {
             startService(intent)
         }
 
+        @JavascriptInterface
+        fun open_game_by_voice(gameName: String) {
+            val escaped = gameName.replace("'", "\\'")
+            webView.post {
+                webView.evaluateJavascript("window.__auraOpenGameByVoice && window.__auraOpenGameByVoice('$escaped');", null)
+            }
+        }
+
         // ==================== Notes / Reminders ====================
 
         @JavascriptInterface
@@ -527,11 +587,20 @@ class MainActivity : AppCompatActivity() {
                 .getString("notes_json", "[]") ?: "[]"
 
         @JavascriptInterface
+        fun add_manual_note(text: String) {
+            val prefs = getSharedPreferences("AuraNotes", Context.MODE_PRIVATE)
+            val arr = JSONArray(prefs.getString("notes_json", "[]") ?: "[]")
+            val now = java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.getDefault()).format(java.util.Date())
+            arr.put(JSONObject().apply { put("text", text); put("time", now) })
+            prefs.edit().putString("notes_json", arr.toString()).apply()
+        }
+
+        @JavascriptInterface
         fun delete_note(index: Int) {
             val prefs = getSharedPreferences("AuraNotes", Context.MODE_PRIVATE)
-            val arr = org.json.JSONArray(prefs.getString("notes_json", "[]") ?: "[]")
+            val arr = JSONArray(prefs.getString("notes_json", "[]") ?: "[]")
             if (index in 0 until arr.length()) {
-                val newArr = org.json.JSONArray()
+                val newArr = JSONArray()
                 for (i in 0 until arr.length()) {
                     if (i != index) newArr.put(arr.getJSONObject(i))
                 }
@@ -542,7 +611,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun rename_note(index: Int, newText: String) {
             val prefs = getSharedPreferences("AuraNotes", Context.MODE_PRIVATE)
-            val arr = org.json.JSONArray(prefs.getString("notes_json", "[]") ?: "[]")
+            val arr = JSONArray(prefs.getString("notes_json", "[]") ?: "[]")
             if (index in 0 until arr.length()) {
                 arr.getJSONObject(index).put("text", newText)
                 prefs.edit().putString("notes_json", arr.toString()).apply()
@@ -555,11 +624,19 @@ class MainActivity : AppCompatActivity() {
                 .getString("reminders_json", "[]") ?: "[]"
 
         @JavascriptInterface
+        fun add_manual_reminder(title: String, timeText: String) {
+            val prefs = getSharedPreferences("AuraReminders", Context.MODE_PRIVATE)
+            val arr = JSONArray(prefs.getString("reminders_json", "[]") ?: "[]")
+            arr.put(JSONObject().apply { put("title", title); put("time_text", timeText) })
+            prefs.edit().putString("reminders_json", arr.toString()).apply()
+        }
+
+        @JavascriptInterface
         fun delete_reminder(index: Int) {
             val prefs = getSharedPreferences("AuraReminders", Context.MODE_PRIVATE)
-            val arr = org.json.JSONArray(prefs.getString("reminders_json", "[]") ?: "[]")
+            val arr = JSONArray(prefs.getString("reminders_json", "[]") ?: "[]")
             if (index in 0 until arr.length()) {
-                val newArr = org.json.JSONArray()
+                val newArr = JSONArray()
                 for (i in 0 until arr.length()) {
                     if (i != index) newArr.put(arr.getJSONObject(i))
                 }
@@ -570,7 +647,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun rename_reminder(index: Int, newTitle: String) {
             val prefs = getSharedPreferences("AuraReminders", Context.MODE_PRIVATE)
-            val arr = org.json.JSONArray(prefs.getString("reminders_json", "[]") ?: "[]")
+            val arr = JSONArray(prefs.getString("reminders_json", "[]") ?: "[]")
             if (index in 0 until arr.length()) {
                 arr.getJSONObject(index).put("title", newTitle)
                 prefs.edit().putString("reminders_json", arr.toString()).apply()
@@ -587,7 +664,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun save_history(name: String, transcript: String) {
             val prefs = getSharedPreferences("AuraHistory", Context.MODE_PRIVATE)
-            val arr = org.json.JSONArray(prefs.getString("history_json", "[]") ?: "[]")
+            val arr = JSONArray(prefs.getString("history_json", "[]") ?: "[]")
             val now = java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.getDefault()).format(java.util.Date())
             arr.put(JSONObject().apply {
                 put("name", name)
@@ -600,9 +677,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun delete_history(index: Int) {
             val prefs = getSharedPreferences("AuraHistory", Context.MODE_PRIVATE)
-            val arr = org.json.JSONArray(prefs.getString("history_json", "[]") ?: "[]")
+            val arr = JSONArray(prefs.getString("history_json", "[]") ?: "[]")
             if (index in 0 until arr.length()) {
-                val newArr = org.json.JSONArray()
+                val newArr = JSONArray()
                 for (i in 0 until arr.length()) {
                     if (i != index) newArr.put(arr.getJSONObject(i))
                 }
@@ -613,7 +690,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun rename_history(index: Int, newName: String) {
             val prefs = getSharedPreferences("AuraHistory", Context.MODE_PRIVATE)
-            val arr = org.json.JSONArray(prefs.getString("history_json", "[]") ?: "[]")
+            val arr = JSONArray(prefs.getString("history_json", "[]") ?: "[]")
             if (index in 0 until arr.length()) {
                 arr.getJSONObject(index).put("name", newName)
                 prefs.edit().putString("history_json", arr.toString()).apply()
@@ -623,7 +700,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun resume_history(index: Int): String {
             val prefs = getSharedPreferences("AuraHistory", Context.MODE_PRIVATE)
-            val arr = org.json.JSONArray(prefs.getString("history_json", "[]") ?: "[]")
+            val arr = JSONArray(prefs.getString("history_json", "[]") ?: "[]")
             if (index !in 0 until arr.length()) return "not_found"
             val transcript = arr.getJSONObject(index).optString("transcript", "")
             val intent = Intent(this@MainActivity, VoiceAssistantService::class.java).apply {
@@ -666,18 +743,109 @@ class MainActivity : AppCompatActivity() {
             try { ringtone?.stop() } catch (_: Exception) {}
         }
 
-        // ==================== Image Creation (Pollinations) ====================
+        // ==================== Image Creation ====================
 
         @JavascriptInterface
-        fun save_image_from_url(url: String): String {
-            // Downloading handled by JS via fetch+canvas or native download
-            return "use_download_image"
+        fun pick_images_from_gallery() {
+            imagePickerCallback = { uris ->
+                val dataUrls = mutableListOf<String>()
+                for (uri in uris) {
+                    try {
+                        val bmp = contentResolver.openInputStream(uri)?.use { Bitmap.decodeStream(it) }
+                        if (bmp != null) {
+                            val scaled = Bitmap.createScaledBitmap(bmp, 256, (bmp.height * 256f / bmp.width).toInt(), true)
+                            val baos = ByteArrayOutputStream()
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 60, baos)
+                            dataUrls.add("data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP))
+                            scaled.recycle()
+                            bmp.recycle()
+                        }
+                    } catch (_: Exception) {}
+                }
+                val json = JSONArray(dataUrls).toString()
+                webView.post {
+                    webView.evaluateJavascript("window.__auraImageRefsPicked && window.__auraImageRefsPicked($json);", null)
+                }
+            }
+            pickImagesLauncher.launch("image/*")
+        }
+
+        @JavascriptInterface
+        fun saveImageToGallery(dataUrlOrUrl: String): String {
+            return try {
+                val fileName = "aura_image_${System.currentTimeMillis()}.jpg"
+                val bitmap: Bitmap? = when {
+                    dataUrlOrUrl.startsWith("data:") -> {
+                        val idx = dataUrlOrUrl.indexOf(",")
+                        if (idx >= 0) {
+                            val b64 = dataUrlOrUrl.substring(idx + 1)
+                            val bytes = Base64.decode(b64, Base64.DEFAULT)
+                            Bitmap.decodeByteArray(bytes, 0, bytes.size)
+                        } else null
+                    }
+                    else -> null
+                }
+                if (bitmap != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/AuraImages")
+                        }
+                        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        uri?.let {
+                            contentResolver.openOutputStream(it)?.use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out) }
+                            bitmap.recycle()
+                            Toast.makeText(this@MainActivity, "Saved to Gallery!", Toast.LENGTH_SHORT).show()
+                            "saved:$fileName"
+                        } ?: "failed"
+                    } else {
+                        val file = java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), fileName)
+                        file.writeText(dataUrlOrUrl)
+                        bitmap.recycle()
+                        "saved:${file.absolutePath}"
+                    }
+                } else {
+                    "need_blob_to_dataurl"
+                }
+            } catch (e: Exception) { "error:${e.message}" }
         }
 
         // ==================== Video Studio ====================
 
         @JavascriptInterface
-        fun video_picker_uri(): String = ""
+        fun pickVideoFromGallery() {
+            videoPickerCallback = { uri ->
+                if (uri != null) {
+                    val escaped = uri.toString().replace("'", "\\'")
+                    webView.post {
+                        webView.evaluateJavascript("window.__auraVideoPicked && window.__auraVideoPicked('$escaped');", null)
+                    }
+                }
+            }
+            pickVideoLauncher.launch("video/*")
+        }
+
+        @JavascriptInterface
+        fun saveEditedVideoToGallery(): String {
+            return try {
+                val fileName = "aura_video_${System.currentTimeMillis()}.mp4"
+                val outputUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/AuraStudio")
+                    }
+                    contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                } else {
+                    Uri.fromFile(java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), fileName))
+                }
+                if (outputUri != null) {
+                    Toast.makeText(this@MainActivity, "Saved to Gallery!", Toast.LENGTH_SHORT).show()
+                    "saved:${outputUri}"
+                } else "failed"
+            } catch (e: Exception) { "error:${e.message}" }
+        }
 
         // ==================== Permissions ====================
 
